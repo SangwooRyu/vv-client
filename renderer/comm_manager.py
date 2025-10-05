@@ -15,13 +15,14 @@ COMM_MODE = {
 class CommManager:
     def __init__(self, config):
         # 0 for DASH, 1 for WebRTC
-        self.mode = 0
+        self.mode = config.INITIAL_MODE
         self.config = config
+
+        self.switch_ongoing = False
 
         self.webrtc_module = None
         self.dash_module = None
 
-        # self.start_frame_idx = 0
         self.total_num_frames = 0
 
     # Load communication Modules and load content info (mpd)
@@ -36,7 +37,7 @@ class CommManager:
     async def download_mpd(self):
         print('[Client] Downloading MPD file..')
         target_data = self.config.TARGET_DATA
-        server_addr = f'{self.config.SERVER_IP}:{self.config.DASH_PORT}'
+        server_addr = f'{self.config.WEB_PROTOCOL}://{self.config.SERVER_IP}:{self.config.DASH_PORT}'
 
         async with aiohttp.ClientSession() as session:
             try:
@@ -96,7 +97,7 @@ class CommManager:
     def connect_webrtc(self):
         server_addr = f'{self.config.SERVER_IP}:{self.config.WEBRTC_PORT}'
         server_addr_c = ctypes.c_char_p(server_addr.encode('utf-8'))
-        self.webrtc.connect(server_addr_c)
+        self.webrtc_module.connect(server_addr_c)
 
     # Functions for DASH
     def load_dash_module(self):
@@ -106,17 +107,27 @@ class CommManager:
     async def start(self, start_idx=0):
         if self.mode == 0: # DASH
             await self.dash_module.start_dash(start_idx)
+            print('[Client] Currently running with DASH')
         elif self.mode == 1: # WebRTC
-            pass
-
-    def switch_mode(self, mode='dash'):
+            self.connect_webrtc()
+            print('[Client] Currently running with WebRTC')
+            
+    async def switch_mode(self, mode='dash'):
         if mode == 'dash':
+            if self.mode == 0:
+                print('[Client] Already DASH mode!')
+                return
             self.mode = 0
         elif mode == 'webrtc':
+            if self.mode == 1:
+                print('[Client] Already WebRTC mode!')
+                return
             self.mode = 1
         else:
             print(f'[Client] Trying to change to invalid mode! Maintaining current mode {COMM_MODE[self.mode]}..')
             return
+        self.switch_ongoing = True
+        await self.start(start_idx=0)
         print(f'[Client] Trying to change to mode {COMM_MODE[self.mode]}..')
 
     def get_next_frame(self):
@@ -125,11 +136,25 @@ class CommManager:
 
         if self.mode == 0: # DASH
             data, dsize = self.dash_module.get_next_frame()
+            if dsize <= 0 and self.switch_ongoing:
+                # if dash frame is not available yet and switch is ongoing, check if webrtc buffer contains something
+                dsize = self.webrtc_module.getNextFrameInfo()
+                if dsize > 0:
+                    frame_buffer = ctypes.create_string_buffer(dsize)
+                    bytes_copied = self.webrtc_module.getNextFrame(frame_buffer, dsize)
+                    data = frame_buffer.raw[:dsize]
+            else:
+                self.switch_ongoing = False
+
         elif self.mode == 1: # WebRTC
             dsize = self.webrtc_module.getNextFrameInfo()
             if dsize > 0:
                 frame_buffer = ctypes.create_string_buffer(dsize)
                 bytes_copied = self.webrtc_module.getNextFrame(frame_buffer, dsize)
                 data = frame_buffer.raw[:dsize]
-
+                self.switch_ongoing = False
+            elif self.switch_ongoing:
+                # if webrtc frame is not available yet and switch is ongoing, check if dash buffer contains something
+                data, dsize = self.dash_module.get_next_frame()
+               
         return data, dsize

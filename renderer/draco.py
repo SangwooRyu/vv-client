@@ -38,10 +38,10 @@ def decode_draco_as_np(fd):
 
 # Decode draco encoded file and return numpy points
 def decode_draco_bin(bin):
-    try:
-        decoded = DracoPy.decode(bin)
-    except Exception as e:
-        print(e)
+    # try:
+    decoded = DracoPy.decode(bin)
+    # except Exception as e:
+    #     print(e)
 
     # pcd = o3d.geometry.PointCloud()
     # pcd.points = o3d.utility.Vector3dVector(decoded.points)

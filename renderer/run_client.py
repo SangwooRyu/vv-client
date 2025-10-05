@@ -1,6 +1,8 @@
 
 import asyncio
 import signal
+import threading
+from sshkeyboard import listen_keyboard
 
 from config import Config
 from renderer import Renderer
@@ -19,6 +21,18 @@ async def main(config):
         del renderer
         print('[Client] Exit Renderer!')
     signal.signal(signal.SIGINT, handler)
+
+    async def on_keyboard_press(key):
+        if key == '0':
+            await comm_manager.switch_mode('dash')
+        elif key == '1':
+            await comm_manager.switch_mode('webrtc')
+
+    def start_keyboard_listener():
+        listen_keyboard(on_press=on_keyboard_press)
+
+    listener_thread = threading.Thread(target=start_keyboard_listener, daemon=True)
+    listener_thread.start()
 
     status = await comm_manager.load_comm_modules()
     if not status:

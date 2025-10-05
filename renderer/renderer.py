@@ -29,7 +29,7 @@ class Renderer:
         shm = mp.shared_memory.SharedMemory(create=True, size=data_size)
         shm_out = mp.shared_memory.SharedMemory(create=True, size=self.config.MAX_FRAME_SIZE)
 
-        shm.buf[:data_size] = data
+        shm.buf[:data_size] = data[:data_size]
         self.created_shms.append(shm)
         self.created_shms.append(shm_out)
 

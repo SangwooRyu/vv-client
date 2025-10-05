@@ -62,7 +62,7 @@ class DashModule:
         print('[Client] DASH download worker started!')
         self.is_running = True
 
-        sever_addr = f'{self.config.SERVER_IP}:{self.config.DASH_PORT}'
+        sever_addr = f'{self.config.WEB_PROTOCOL}://{self.config.SERVER_IP}:{self.config.DASH_PORT}'
         wait_time = 1 / self.config.TARGET_FPS
 
         cur_idx = start_idx

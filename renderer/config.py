@@ -2,6 +2,7 @@
 # config.py
 class Config:
     TEST_MODE = True
+    INITIAL_MODE = 0 # 0 for DASH, 1 for WebRTC
 
     # Target data name to receive
     TARGET_DATA = 'phil9'
@@ -9,7 +10,8 @@ class Config:
     TARGET_BUFFER_SECOND = 10 # in second. So final buffer size will be TARGET_FPS * TARGET_BUFFER_SECOND
     MAX_FRAME_SIZE = 20 * 1024 * 1024
 
-    SERVER_IP = 'http://141.223.124.23' # http://{IP}
+    WEB_PROTOCOL = 'http' # http or https
+    SERVER_IP = '141.223.124.23' # {IP}
     DASH_PORT = 9000 # int
     WEBRTC_PORT = 9005 # int
 
