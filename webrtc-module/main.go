@@ -276,6 +276,14 @@ func getNextFrame(buffer *C.char) C.uint {
 	return C.uint(bytesCopied)
 }
 
+//export sendWSMessage
+func sendWSMessage(message_c *C.char, message_type C.int) {
+	message := C.GoString(message_c)
+	messageType := int(message_type)
+
+	wsHandler.SendMessage(WebsocketPacket{1, uint64(messageType), message})
+}
+
 //export clearVars
 func clearVars() {
 	if cErr := peerConnection.Close(); cErr != nil {

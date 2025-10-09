@@ -1,2 +1,2 @@
 @echo off
-go build -buildmode=c-shared -o webrtc.bat .
+go build -buildmode=c-shared -o webrtc.dll .

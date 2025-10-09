@@ -1,4 +1,5 @@
 
+import json
 import ctypes
 import aiohttp
 import xml.etree.ElementTree as ET
@@ -94,10 +95,23 @@ class CommManager:
         self.webrtc_module.getNextFrame.argtypes = [ctypes.c_char_p]
         self.webrtc_module.getNextFrame.restype = ctypes.c_uint32
 
+        self.webrtc_module.sendWSMessage.argtypes = [ctypes.c_char_p, ctypes.c_int32]
+
+        self.connect_webrtc()
+
     def connect_webrtc(self):
         server_addr = f'{self.config.SERVER_IP}:{self.config.WEBRTC_PORT}'
         server_addr_c = ctypes.c_char_p(server_addr.encode('utf-8'))
         self.webrtc_module.connect(server_addr_c)
+
+    def start_webrtc(self, start_idx):
+        target_data = {
+            'content_name': self.config.TARGET_DATA,
+            'start_idx': start_idx
+        }
+        target_data_string = json.dumps(target_data)
+        target_data_c = ctypes.c_char_p(target_data_string.encode('utf-8'))
+        self.webrtc_module.sendWSMessage(target_data_c, 5)
 
     # Functions for DASH
     def load_dash_module(self):
@@ -109,7 +123,7 @@ class CommManager:
             await self.dash_module.start_dash(start_idx)
             print('[Client] Currently running with DASH')
         elif self.mode == 1: # WebRTC
-            self.connect_webrtc()
+            self.start_webrtc(start_idx)
             print('[Client] Currently running with WebRTC')
             
     async def switch_mode(self, mode='dash'):
@@ -127,8 +141,8 @@ class CommManager:
             print(f'[Client] Trying to change to invalid mode! Maintaining current mode {COMM_MODE[self.mode]}..')
             return
         self.switch_ongoing = True
-        await self.start(start_idx=0)
         print(f'[Client] Trying to change to mode {COMM_MODE[self.mode]}..')
+        await self.start(start_idx=0)
 
     def get_next_frame(self):
         data = None
