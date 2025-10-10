@@ -7,7 +7,7 @@ class Config:
     # Target data name to receive
     TARGET_DATA = 'phil9'
     TARGET_FPS = 30
-    TARGET_BUFFER_SECOND = 10 # in second. So final buffer size will be TARGET_FPS * TARGET_BUFFER_SECOND
+    TARGET_BUFFER_SECOND = 2 # in second. So final buffer size will be TARGET_FPS * TARGET_BUFFER_SECOND
     MAX_FRAME_SIZE = 20 * 1024 * 1024
 
     WEB_PROTOCOL = 'http' # http or https

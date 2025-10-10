@@ -19,6 +19,7 @@ class Renderer:
         self.decoding_pool = mp.Pool(processes=4)
     
         self.created_shms = []
+        self.managed_shms = {}
 
     def __del__(self):
         self.decoding_manager.shutdown()
@@ -30,8 +31,8 @@ class Renderer:
         shm_out = mp.shared_memory.SharedMemory(create=True, size=self.config.MAX_FRAME_SIZE)
 
         shm.buf[:data_size] = data[:data_size]
-        self.created_shms.append(shm)
-        self.created_shms.append(shm_out)
+        self.managed_shms[shm.name] = shm
+        self.managed_shms[shm_out.name] = shm_out
 
         res = self.decoding_pool.apply_async(decode_draco_mp, args=(shm.name, shm_out.name, self.decoding_q,))
 
@@ -52,9 +53,13 @@ class Renderer:
                 del pcd_array, pcd_array_nd
             finally:
                 if shm_from_worker:
-                    shm_from_worker.close()
-                    shm_from_worker.unlink()
-                    # Also need to pop from created_shms
+                    shm_clean_1 = self.managed_shms.pop(pcd_info['name_in'])
+                    shm_clean_1.close()
+                    shm_clean_1.unlink()
+
+                    shm_clean_2 = self.managed_shms.pop(pcd_info['name'])
+                    shm_clean_2.close()
+                    shm_clean_2.unlink()
 
     def init_renderer(self, width=1280, height=720):
         print('[Client] Initializing Renderer..')

@@ -17,3 +17,6 @@ class ABRController:
         # print(f"  [ABR Ctrl] Usable BW: {usable_bandwidth/1e6:.2f} Mbps -> "
         #       f"Selected Quality: '{best_rep.id}' ({best_rep.bandwidth/1e6:.2f} Mbps)")
         return best_rep
+    
+    def select_representation_by_level(self, level):
+        return self.reps[level]

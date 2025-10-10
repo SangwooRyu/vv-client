@@ -45,6 +45,7 @@ async def main(config):
         if data:
             renderer.decode(data, dsize)
         renderer.render()
+        await asyncio.sleep(0.01)
 
 if __name__ == "__main__":
     config = Config()

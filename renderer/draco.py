@@ -81,6 +81,7 @@ def decode_draco_mp(shm_name_in, shm_name_out, queue):
     shm_out_array[:arr_len] = pcd_cat.reshape(-1)
 
     shm_info = {
+        'name_in': shm.name,
         'name': shm_out.name,
         'shape': pcd_cat.shape,
         'arrlen': arr_len,

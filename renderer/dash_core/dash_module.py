@@ -16,6 +16,7 @@ class DashModule:
         self.bandwidth_meter = None
         self.abr_controller = None
         self.total_num_frames = 0
+        self.loop = True
 
         self.session = None
         self.download_task = None
@@ -33,7 +34,7 @@ class DashModule:
         # Run download thread
         if not self.is_running:
             self.bandwidth_meter = BandwidthMeter()
-            self.download_task = await asyncio.create_task(self.download_worker(start_idx=start_idx))
+            self.download_task = asyncio.create_task(self.download_worker(start_idx=start_idx))
         else:
             print('[Client] DASH download task already running!')
         
@@ -42,6 +43,7 @@ class DashModule:
             print('[Client] Trying to stop DASH download task..')
             self.is_running = False
             self.download_task.cancel()
+            self.bandwidth_meter.close_record()
 
             try:
                 await self.download_task
@@ -53,6 +55,7 @@ class DashModule:
             print('[Client] No DASH download task running!')
 
     def get_next_frame(self):
+        # print(self.download_buf)
         if self.download_buf:
             data = self.download_buf.popleft()
             return data, len(data)
@@ -65,13 +68,20 @@ class DashModule:
         sever_addr = f'{self.config.WEB_PROTOCOL}://{self.config.SERVER_IP}:{self.config.DASH_PORT}'
         wait_time = 1 / self.config.TARGET_FPS
 
+        selected_rep = self.abr_controller.select_representation_by_level(0)
+        cc_time = time.time()
+        cc_unit = 1
+
         cur_idx = start_idx
+        frame_counter = 0
         async with aiohttp.ClientSession() as session:
             try:
                 while self.is_running and cur_idx < self.total_num_frames:
                     if len(self.download_buf) < self.max_buf_size:
                         current_bandwidth = self.bandwidth_meter.get_bandwidth_bps()
-                        selected_rep = self.abr_controller.select_representation(current_bandwidth)
+                        if time.time() - cc_time > cc_unit:
+                            selected_rep = self.abr_controller.select_representation(current_bandwidth)
+                            cc_time = time.time()
                         frame_url = selected_rep.template_url.replace('$frame%04d$', f"frame{cur_idx:04d}")
                         full_url = f"{sever_addr}/{frame_url}"
 
@@ -85,6 +95,11 @@ class DashModule:
                         
                         self.download_buf.append(data)
                         cur_idx += 1
+                        if self.loop:
+                            cur_idx = cur_idx % self.total_num_frames
+
+                        self.bandwidth_meter.write_record(frame_counter, current_bandwidth, selected_rep.id)
+                        frame_counter += 1
                     else:
                         await asyncio.sleep(wait_time)
             except asyncio.CancelledError:
