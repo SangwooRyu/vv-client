@@ -4,9 +4,6 @@ class BandwidthMeter:
     def __init__(self, alpha=0.1):
         self.alpha = alpha
         self.bandwidth_bps = None
-        self.result_writer = open('dash_output.csv', 'w')
-        self.result_writer.write(f"frame_nr;bandwidth;quality;\n")
-        self.result_writer.close()
 
     def update(self, download_time_sec, download_size_bytes):
         if download_time_sec > 0:
@@ -22,11 +19,3 @@ class BandwidthMeter:
 
     def get_bandwidth_bps(self):
         return self.bandwidth_bps if self.bandwidth_bps is not None else 0
-    
-    def write_record(self, frame_nr, bw, rep):
-        line = f"{frame_nr};{bw};{rep};\n"
-        with open('dash_record.csv', 'a') as rw:
-            rw.write(line)
-
-    def close_record(self):
-        self.result_writer.close()

@@ -14,10 +14,11 @@ COMM_MODE = {
 
 # Manage communication
 class CommManager:
-    def __init__(self, config):
+    def __init__(self, config, result_writer=None):
         # 0 for DASH, 1 for WebRTC
         self.mode = config.INITIAL_MODE
         self.config = config
+        self.result_writer = result_writer
 
         self.switch_ongoing = False
 
@@ -89,8 +90,11 @@ class CommManager:
         self.webrtc_module.connect.argtypes = [ctypes.c_char_p]
         self.webrtc_module.connect.restype = ctypes.c_bool
 
-        self.webrtc_module.getNextFrameInfo.argtypes = []
-        self.webrtc_module.getNextFrameInfo.restype = ctypes.c_uint32
+        self.webrtc_module.getNextFrameSize.argtypes = []
+        self.webrtc_module.getNextFrameSize.restype = ctypes.c_uint32
+
+        self.webrtc_module.getNextFrameNr.argtypes = []
+        self.webrtc_module.getNextFrameNr.restype = ctypes.c_uint32
 
         self.webrtc_module.getNextFrame.argtypes = [ctypes.c_char_p]
         self.webrtc_module.getNextFrame.restype = ctypes.c_uint32
@@ -152,20 +156,28 @@ class CommManager:
             data, dsize = self.dash_module.get_next_frame()
             if dsize <= 0 and self.switch_ongoing:
                 # if dash frame is not available yet and switch is ongoing, check if webrtc buffer contains something
-                dsize = self.webrtc_module.getNextFrameInfo()
+                dsize = self.webrtc_module.getNextFrameSize()
                 if dsize > 0:
+                    frame_nr = self.webrtc_module.getNextFrameNr()
                     frame_buffer = ctypes.create_string_buffer(dsize)
                     bytes_copied = self.webrtc_module.getNextFrame(frame_buffer, dsize)
-                    data = frame_buffer.raw[:dsize]
+                    data = {
+                        'data': frame_buffer.raw[:dsize],
+                        'frame_nr': frame_nr
+                    }
             else:
                 self.switch_ongoing = False
 
         elif self.mode == 1: # WebRTC
-            dsize = self.webrtc_module.getNextFrameInfo()
+            dsize = self.webrtc_module.getNextFrameSize()
             if dsize > 0:
+                frame_nr = self.webrtc_module.getNextFrameNr()
                 frame_buffer = ctypes.create_string_buffer(dsize)
                 bytes_copied = self.webrtc_module.getNextFrame(frame_buffer, dsize)
-                data = frame_buffer.raw[:dsize]
+                data = {
+                    'data': frame_buffer.raw[:dsize],
+                    'frame_nr': frame_nr
+                }
                 self.switch_ongoing = False
             elif self.switch_ongoing:
                 # if webrtc frame is not available yet and switch is ongoing, check if dash buffer contains something

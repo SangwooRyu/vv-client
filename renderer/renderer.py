@@ -7,8 +7,9 @@ import multiprocessing as mp
 from draco import decode_draco_mp
 
 class Renderer:
-    def __init__(self, config=None):
+    def __init__(self, config=None, result_writer=None):
         self.config = config
+        self.result_writer = result_writer
 
         self.renderer = None
         self.cam_extrinsic = np.identity(4)
@@ -30,9 +31,18 @@ class Renderer:
         shm = mp.shared_memory.SharedMemory(create=True, size=data_size)
         shm_out = mp.shared_memory.SharedMemory(create=True, size=self.config.MAX_FRAME_SIZE)
 
-        shm.buf[:data_size] = data[:data_size]
-        self.managed_shms[shm.name] = shm
-        self.managed_shms[shm_out.name] = shm_out
+        shm.buf[:data_size] = data['data'][:data_size]
+        self.managed_shms[shm.name] = {
+            'shm': shm,
+        }
+        self.managed_shms[shm_out.name] = {
+            'shm': shm_out,
+            'frame_nr': data['frame_nr'] if 'frame_nr' in data.keys() else None,
+            'frame_idx': data['frame_idx'] if 'frame_idx' in data.keys() else None,
+            'req_start_ts': data['req_start_ts'] if 'req_start_ts' in data.keys() else None,
+            'current_bw': data['current_bw'] if 'current_bw' in data.keys() else None,
+            'quality': data['quality'] if 'quality' in data.keys() else None
+        }
 
         res = self.decoding_pool.apply_async(decode_draco_mp, args=(shm.name, shm_out.name, self.decoding_q,))
 
@@ -53,13 +63,15 @@ class Renderer:
                 del pcd_array, pcd_array_nd
             finally:
                 if shm_from_worker:
-                    shm_clean_1 = self.managed_shms.pop(pcd_info['name_in'])
-                    shm_clean_1.close()
-                    shm_clean_1.unlink()
+                    shm_clean_1 = self.managed_shms.pop(pcd_info['name'])
+                    self.result_writer.write_record(shm_clean_1)
 
-                    shm_clean_2 = self.managed_shms.pop(pcd_info['name'])
-                    shm_clean_2.close()
-                    shm_clean_2.unlink()
+                    shm_clean_1['shm'].close()
+                    shm_clean_1['shm'].unlink()
+
+                    shm_clean_2 = self.managed_shms.pop(pcd_info['name_in'])
+                    shm_clean_2['shm'].close()
+                    shm_clean_2['shm'].unlink()
 
     def init_renderer(self, width=1280, height=720):
         print('[Client] Initializing Renderer..')

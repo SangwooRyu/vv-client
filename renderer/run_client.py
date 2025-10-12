@@ -7,14 +7,16 @@ from sshkeyboard import listen_keyboard
 from config import Config
 from renderer import Renderer
 from comm_manager import CommManager
+from result_writer import ResultWriter
 
 async def main(config):
     print("[Client] Starting VV Client")
     test_mode = config.TEST_MODE
 
     # Communication Manager
-    comm_manager = CommManager(config)
-    renderer = Renderer(config)
+    result_writer = ResultWriter(config)
+    comm_manager = CommManager(config, result_writer)
+    renderer = Renderer(config, result_writer)
 
     def handler(signum, frame):
         print('[Client] Cleaning Resources..')

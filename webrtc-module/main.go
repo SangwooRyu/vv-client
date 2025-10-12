@@ -259,10 +259,18 @@ func setWebRTC(server_address string) bool {
 	return true
 }
 
-//export getNextFrameInfo
-func getNextFrameInfo() C.uint {
-	data_size := frameBuffer.nextFrameInfo()
+//export getNextFrameSize
+func getNextFrameSize() C.uint {
+	data_size := frameBuffer.nextFrameSize()
+
 	return C.uint(data_size)
+}
+
+//export getNextFrameNr
+func getNextFrameNr() C.uint {
+	frame_nr := frameBuffer.nextFrameNr()
+
+	return C.uint(frame_nr)
 }
 
 //export getNextFrame

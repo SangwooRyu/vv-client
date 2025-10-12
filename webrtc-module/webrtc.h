@@ -75,7 +75,8 @@ extern "C" {
 #endif
 
 extern __declspec(dllexport) GoUint8 connect(char* server_addr_c);
-extern __declspec(dllexport) unsigned int getNextFrameInfo();
+extern __declspec(dllexport) unsigned int getNextFrameSize();
+extern __declspec(dllexport) unsigned int getNextFrameNr();
 extern __declspec(dllexport) unsigned int getNextFrame(char* buffer);
 extern __declspec(dllexport) void sendWSMessage(char* message_c, int message_type);
 extern __declspec(dllexport) void clearVars();

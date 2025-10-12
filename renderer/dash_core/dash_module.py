@@ -58,7 +58,7 @@ class DashModule:
         # print(self.download_buf)
         if self.download_buf:
             data = self.download_buf.popleft()
-            return data, len(data)
+            return data, len(data['data'])
         return None, 0
     
     async def download_worker(self, start_idx=0):
@@ -78,10 +78,11 @@ class DashModule:
             try:
                 while self.is_running and cur_idx < self.total_num_frames:
                     if len(self.download_buf) < self.max_buf_size:
+                        f_start_ts = time.time()
                         current_bandwidth = self.bandwidth_meter.get_bandwidth_bps()
-                        if time.time() - cc_time > cc_unit:
+                        if f_start_ts - cc_time > cc_unit:
                             selected_rep = self.abr_controller.select_representation(current_bandwidth)
-                            cc_time = time.time()
+                            cc_time = f_start_ts
                         frame_url = selected_rep.template_url.replace('$frame%04d$', f"frame{cur_idx:04d}")
                         full_url = f"{sever_addr}/{frame_url}"
 
@@ -93,12 +94,19 @@ class DashModule:
                         download_time = time.time() - download_start
                         self.bandwidth_meter.update(download_time, len(data))
                         
-                        self.download_buf.append(data)
+                        data_pack = {
+                            'req_start_ts': f_start_ts, 
+                            'frame_nr': frame_counter,
+                            'frame_idx': cur_idx,
+                            'current_bw': current_bandwidth,
+                            'quality': selected_rep.id,
+                            'data': data
+                        }
+                        self.download_buf.append(data_pack)
                         cur_idx += 1
                         if self.loop:
                             cur_idx = cur_idx % self.total_num_frames
 
-                        self.bandwidth_meter.write_record(frame_counter, current_bandwidth, selected_rep.id)
                         frame_counter += 1
                     else:
                         await asyncio.sleep(wait_time)

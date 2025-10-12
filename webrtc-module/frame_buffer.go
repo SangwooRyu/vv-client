@@ -61,7 +61,7 @@ func (fc *FrameBuffer) processPacket(packet_data []byte) {
 	fc.m.Unlock()
 }
 
-func (fc *FrameBuffer) nextFrameInfo() uint32 {
+func (fc *FrameBuffer) nextFrameSize() uint32 {
 	fc.m.Lock()
 	defer fc.m.Unlock()
 
@@ -70,6 +70,17 @@ func (fc *FrameBuffer) nextFrameInfo() uint32 {
 	}
 	data_size := fc.complete_frames[0].framelen
 	return data_size
+}
+
+func (fc *FrameBuffer) nextFrameNr() uint32 {
+	fc.m.Lock()
+	defer fc.m.Unlock()
+
+	if len(fc.complete_frames) == 0 {
+		return 0
+	}
+	data_framenr := fc.complete_frames[0].framenr
+	return data_framenr
 }
 
 func (fc *FrameBuffer) nextFrame() []byte {
