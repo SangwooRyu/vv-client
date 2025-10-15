@@ -1,5 +1,6 @@
 
 import json
+import time
 import ctypes
 import aiohttp
 import xml.etree.ElementTree as ET
@@ -15,17 +16,21 @@ COMM_MODE = {
 # Manage communication
 class CommManager:
     def __init__(self, config, result_writer=None):
-        # 0 for DASH, 1 for WebRTC
-        self.mode = config.INITIAL_MODE
         self.config = config
-        self.result_writer = result_writer
 
+        # 0 for DASH, 1 for WebRTC
+        self.prev_mode = config.INITIAL_MODE
+        self.mode = config.INITIAL_MODE
         self.switch_ongoing = False
+
+        self.result_writer = result_writer
 
         self.webrtc_module = None
         self.dash_module = None
 
+        self.target_fps = config.MAX_FPS
         self.total_num_frames = 0
+        self.latest_returned_frame_nr = -1
 
     # Load communication Modules and load content info (mpd)
     async def load_comm_modules(self):
@@ -65,8 +70,9 @@ class CommManager:
                 print("No representations found in manifest.")
                 return False
             
+            self.target_fps = int(root.get('mediaFPS'))
             self.total_num_frames =  int(root.get('mediaDuration'))
-            self.dash_module.set_content_info(representations, self.total_num_frames)
+            self.dash_module.set_content_info(representations, self.total_num_frames, self.target_fps)
             print('[Client] MPD file downloaded and content info is successfully parsed!')
             return True
 
@@ -99,9 +105,12 @@ class CommManager:
         self.webrtc_module.getNextFrame.argtypes = [ctypes.c_char_p]
         self.webrtc_module.getNextFrame.restype = ctypes.c_uint32
 
-        self.webrtc_module.sendWSMessage.argtypes = [ctypes.c_char_p, ctypes.c_int32]
+        self.webrtc_module.getLastDownloadedFrameNr.argtypes = []
+        self.webrtc_module.getLastDownloadedFrameNr.restype = ctypes.c_uint32
 
-        self.connect_webrtc()
+        self.webrtc_module.clearBuffer.argtypes = []
+
+        self.webrtc_module.sendWSMessage.argtypes = [ctypes.c_char_p, ctypes.c_int32]
 
     def connect_webrtc(self):
         server_addr = f'{self.config.SERVER_IP}:{self.config.WEBRTC_PORT}'
@@ -109,6 +118,7 @@ class CommManager:
         self.webrtc_module.connect(server_addr_c)
 
     def start_webrtc(self, start_idx):
+        self.connect_webrtc()
         target_data = {
             'content_name': self.config.TARGET_DATA,
             'start_idx': start_idx
@@ -116,6 +126,10 @@ class CommManager:
         target_data_string = json.dumps(target_data)
         target_data_c = ctypes.c_char_p(target_data_string.encode('utf-8'))
         self.webrtc_module.sendWSMessage(target_data_c, 5)
+
+    def stop_webrtc(self):
+        # self.webrtc_module.clearBuffer()
+        self.webrtc_module.clearConnection()
 
     # Functions for DASH
     def load_dash_module(self):
@@ -129,14 +143,31 @@ class CommManager:
         elif self.mode == 1: # WebRTC
             self.start_webrtc(start_idx)
             print('[Client] Currently running with WebRTC')
+
+    async def stop(self):
+        if self.mode == 0: # DASH
+            await self.dash_module.stop_dash()
+        elif self.mode == 1: # WebRTC
+            self.stop_webrtc()
+
+    async def stop_prev(self):
+        if self.prev_mode == 0: # DASH
+            await self.dash_module.stop_dash()
+        elif self.prev_mode == 1: # WebRTC
+            self.stop_webrtc()
             
-    async def switch_mode(self, mode='dash'):
-        if mode == 'dash':
+    async def switch_mode(self, mode):
+        if self.switch_ongoing:
+            print('[Client] Already switch ongoing! Ignore new request..')
+            return
+        
+        self.prev_mode = self.mode
+        if mode == 0: # DASH request
             if self.mode == 0:
                 print('[Client] Already DASH mode!')
                 return
             self.mode = 0
-        elif mode == 'webrtc':
+        elif mode == 1: # WebRTC request
             if self.mode == 1:
                 print('[Client] Already WebRTC mode!')
                 return
@@ -145,42 +176,75 @@ class CommManager:
             print(f'[Client] Trying to change to invalid mode! Maintaining current mode {COMM_MODE[self.mode]}..')
             return
         self.switch_ongoing = True
+        self.switch_start_time = time.time()
         print(f'[Client] Trying to change to mode {COMM_MODE[self.mode]}..')
-        await self.start(start_idx=0)
+
+        last_frame_nr = self._get_last_downloaded_frame_nr(self.prev_mode)
+        await self.start(start_idx=last_frame_nr + 1)
+        await self.stop_prev()
+            
+    def is_switch_ongoing(self):
+        return self.switch_ongoing
+
+    def get_current_mode(self):
+        return self.mode
+    
+    def get_target_fps(self):
+        return self.target_fps
+    
+    def get_network_metric(self):
+        return {
+            'bw': 800.0
+        }
+    
+    def _get_last_downloaded_frame_nr(self, mode):
+        if mode == 0:
+            frame_nr = self.dash_module.get_last_downloaded_frame_nr()
+            return frame_nr
+        elif mode == 1:
+            frame_nr = self.webrtc_module.getLastDownloadedFrameNr()
+            return frame_nr
 
     def get_next_frame(self):
         data = None
         dsize = 0
 
-        if self.mode == 0: # DASH
+        if self.mode == 0:
             data, dsize = self.dash_module.get_next_frame()
-            if dsize <= 0 and self.switch_ongoing:
-                # if dash frame is not available yet and switch is ongoing, check if webrtc buffer contains something
+
+            if dsize <= 0 and self.is_switch_ongoing():
                 dsize = self.webrtc_module.getNextFrameSize()
                 if dsize > 0:
                     frame_nr = self.webrtc_module.getNextFrameNr()
+                    frame_idx = self.webrtc_module.getNextFrameIdx()
                     frame_buffer = ctypes.create_string_buffer(dsize)
-                    bytes_copied = self.webrtc_module.getNextFrame(frame_buffer, dsize)
+                    self.webrtc_module.getNextFrame(frame_buffer, dsize)
                     data = {
                         'data': frame_buffer.raw[:dsize],
-                        'frame_nr': frame_nr
+                        'frame_nr': frame_nr,
+                        'frame_idx': frame_idx
                     }
-            else:
+            elif dsize > 0 and self.is_switch_ongoing():
                 self.switch_ongoing = False
+                self.switch_start_time = None
 
-        elif self.mode == 1: # WebRTC
+        elif self.mode == 1:
             dsize = self.webrtc_module.getNextFrameSize()
             if dsize > 0:
                 frame_nr = self.webrtc_module.getNextFrameNr()
+                frame_idx = self.webrtc_module.getNextFrameIdx()
                 frame_buffer = ctypes.create_string_buffer(dsize)
-                bytes_copied = self.webrtc_module.getNextFrame(frame_buffer, dsize)
+                self.webrtc_module.getNextFrame(frame_buffer, dsize)
                 data = {
                     'data': frame_buffer.raw[:dsize],
-                    'frame_nr': frame_nr
+                    'frame_nr': frame_nr,
+                    'frame_idx': frame_idx
                 }
-                self.switch_ongoing = False
-            elif self.switch_ongoing:
-                # if webrtc frame is not available yet and switch is ongoing, check if dash buffer contains something
+                if self.is_switch_ongoing():
+                    self.switch_ongoing = False
+                    self.switch_start_time = None
+            
+            elif self.is_switch_ongoing():
                 data, dsize = self.dash_module.get_next_frame()
-               
+
         return data, dsize

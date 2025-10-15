@@ -46,7 +46,7 @@ func (w *WebsocketHandler) StartListening(cb WebsocketCallback) {
 			clientID, _ := strconv.ParseUint(v[0], 10, 64)
 			messageType, _ := strconv.ParseUint(v[1], 10, 64)
 			wsPacket := WebsocketPacket{clientID, messageType, v[2]}
-			fmt.Printf("WebRTCPeer: Message from client %d of type %d\n", clientID, messageType)
+			fmt.Printf("WebRTCPeer: This is %d and received message of type %d from the server\n", clientID, messageType)
 			cb(wsPacket)
 		}
 	}()

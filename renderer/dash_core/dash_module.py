@@ -23,12 +23,16 @@ class DashModule:
         self.download_buf = deque()
         self.is_running = False # Download_task is running or not
 
-        self.max_buf_size = self.config.TARGET_FPS * self.config.TARGET_BUFFER_SECOND
+        self.last_downloaded_frame_nr = -1
+        self.target_fps = self.config.MAX_FPS
+        self.max_buf_size = self.config.MAX_FPS * self.config.TARGET_BUFFER_SECOND
         
-    def set_content_info(self, representations, total_num_frames):
+    def set_content_info(self, representations, total_num_frames, target_fps):
         self.representations = representations
         self.abr_controller = ABRController(self.representations)
         self.total_num_frames = total_num_frames
+        self.target_fps = target_fps
+        self.max_buf_size = target_fps * self.config.TARGET_BUFFER_SECOND
 
     async def start_dash(self, start_idx=0):
         # Run download thread
@@ -43,7 +47,6 @@ class DashModule:
             print('[Client] Trying to stop DASH download task..')
             self.is_running = False
             self.download_task.cancel()
-            self.bandwidth_meter.close_record()
 
             try:
                 await self.download_task
@@ -61,19 +64,37 @@ class DashModule:
             return data, len(data['data'])
         return None, 0
     
+    def get_next_frame_nr(self):
+        if self.download_buf:
+            return self.download_buf[0]['frame_nr']
+        return -1
+    
+    def get_last_downloaded_frame_nr(self):
+        return self.last_downloaded_frame_nr
+    
+    def get_buffer_size(self):
+        if self.download_buf:
+            return len(self.download_buf)
+        else:
+            return 0
+    
+    def clear_buffer(self):
+        if self.download_buf:
+            self.download_buf.clear()
+    
     async def download_worker(self, start_idx=0):
         print('[Client] DASH download worker started!')
         self.is_running = True
 
         sever_addr = f'{self.config.WEB_PROTOCOL}://{self.config.SERVER_IP}:{self.config.DASH_PORT}'
-        wait_time = 1 / self.config.TARGET_FPS
+        wait_time = 1 / self.target_fps
 
         selected_rep = self.abr_controller.select_representation_by_level(0)
         cc_time = time.time()
         cc_unit = 1
 
-        cur_idx = start_idx
-        frame_counter = 0
+        cur_idx = start_idx % self.total_num_frames
+        frame_counter = start_idx
         async with aiohttp.ClientSession() as session:
             try:
                 while self.is_running and cur_idx < self.total_num_frames:
@@ -94,6 +115,7 @@ class DashModule:
                         download_time = time.time() - download_start
                         self.bandwidth_meter.update(download_time, len(data))
                         
+                        self.last_downloaded_frame_nr = frame_counter
                         data_pack = {
                             'req_start_ts': f_start_ts, 
                             'frame_nr': frame_counter,

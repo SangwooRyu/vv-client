@@ -6,8 +6,8 @@ class Config:
 
     # Target data name to receive
     TARGET_DATA = 'phil9'
-    TARGET_FPS = 30
-    TARGET_BUFFER_SECOND = 2 # in second. So final buffer size will be TARGET_FPS * TARGET_BUFFER_SECOND
+    MAX_FPS = 60 # actual video fps will be in MPD file
+    TARGET_BUFFER_SECOND = 2 # in second. So final buffer size will be MAX_FPS * TARGET_BUFFER_SECOND
     MAX_FRAME_SIZE = 20 * 1024 * 1024
 
     WEB_PROTOCOL = 'http' # http or https
@@ -18,3 +18,19 @@ class Config:
     # c-shared library path (.dll for Windows, .so for linux)
     # ~/webrtc.dll
     WEBRTC_MODULE_PATH = 'D:/연구/NOMS2026/dev/vv-client/webrtc-module/webrtc.dll' 
+
+    # Protocol Switch Config
+    SWITCH_BUFFER_THRES = 3
+    SWITCH_TIMEOUT = 5.0
+    # Interaction Threshold
+    CAM_TRANSL_THRES = 100.0
+    CAM_ROT_THRES = 15.0
+    # Network Threshold
+    BW_THRES = 200.0
+    # Idle Threshold
+    IDLE_THRES = 5.0
+    # To calculate camera movement
+    CAM_UPDATE_INTERVAL = 0.5
+
+    # Renderer config
+    BBOX_UPDATE_INTERVAL = 30

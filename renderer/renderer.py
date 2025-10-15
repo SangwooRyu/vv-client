@@ -12,8 +12,11 @@ class Renderer:
         self.result_writer = result_writer
 
         self.renderer = None
-        self.cam_extrinsic = np.identity(4)
+        self.pcd_to_render = None
         self.init_renderer()
+
+        self.use_view_trace = False
+        self.frame_count = 0
 
         self.decoding_manager = mp.Manager()
         self.decoding_q = self.decoding_manager.Queue()
@@ -55,10 +58,9 @@ class Renderer:
                 shm_from_worker = mp.shared_memory.SharedMemory(name=pcd_info['name'])
                 pcd_array = np.frombuffer(shm_from_worker.buf, dtype=pcd_info['dtype'])[:pcd_info['arrlen']]
                 pcd_array_nd = pcd_array.reshape(pcd_info['shape'])
-                pcd = o3d.geometry.PointCloud()
-                pcd.points = o3d.utility.Vector3dVector(np.ascontiguousarray(pcd_array_nd[:, :3]))
-                pcd.colors = o3d.utility.Vector3dVector(np.ascontiguousarray(pcd_array_nd[:, 3:]))
-                self.update_scene([pcd])
+                self.pcd_to_render.points = o3d.utility.Vector3dVector(np.ascontiguousarray(pcd_array_nd[:, :3]))
+                self.pcd_to_render.colors = o3d.utility.Vector3dVector(np.ascontiguousarray(pcd_array_nd[:, 3:]))
+                self.update_scene()
 
                 del pcd_array, pcd_array_nd
             finally:
@@ -79,24 +81,43 @@ class Renderer:
         self.renderer = o3d.visualization.Visualizer()
         self.renderer.create_window(width=width, height=height)
 
-        pcd_dummy = o3d.geometry.PointCloud()
-        ex_dummy = np.array([[1.0, 0.0, 0.0, -255],
+        self.pcd_to_render = o3d.geometry.PointCloud()
+        view_dummy = np.array([[1.0, 0.0, 0.0, -255],
                             [0.0, 0.0, -1.0, 255],
                             [0.0, 1.0, 0.0, 400],
                             [0.0, 0.0, 0.0, 1.0]])
-        self.update_scene([pcd_dummy], view=ex_dummy)
+        
+        self.renderer.add_geometry(self.pcd_to_render)
+        self.set_view(view_dummy)
 
-    def update_scene(self, pcds, view=None):
-        self.renderer.clear_geometries()
-
-        for pcd in pcds:
-            self.renderer.add_geometry(pcd)
-
-        self.set_view(view)
         self.renderer.poll_events()
         self.renderer.update_renderer()
 
+    def update_scene(self):
+        if self.frame_count % self.config.BBOX_UPDATE_INTERVAL == 0:
+            view_control = self.renderer.get_view_control()
+
+            current_params = view_control.convert_to_pinhole_camera_parameters()
+            saved_extrinsic = current_params.extrinsic
+
+            self.renderer.clear_geometries()
+            self.renderer.add_geometry(self.pcd_to_render)
+
+            new_params = view_control.convert_to_pinhole_camera_parameters()
+            new_params.extrinsic = saved_extrinsic
+            view_control.convert_from_pinhole_camera_parameters(new_params)
+        else:
+            self.renderer.update_geometry(self.pcd_to_render)
+        
+        if self.use_view_trace:
+            self.set_view()
+        self.renderer.poll_events()
+        self.renderer.update_renderer()
+
+        self.frame_count += 1
+
     def set_view(self, extrinsic):
+        # Later modify to set extrinsic from file and frame_count
         cur_ctr = self.renderer.get_view_control()
         cam_params = cur_ctr.convert_to_pinhole_camera_parameters()
         if extrinsic is not None:
@@ -105,6 +126,12 @@ class Renderer:
         else:
             cam_params.extrinsic = self.cam_extrinsic
         cur_ctr.convert_from_pinhole_camera_parameters(cam_params)
+    
+    def get_view(self):
+        cur_ctr = self.renderer.get_view_control()
+        cam_params = cur_ctr.convert_to_pinhole_camera_parameters()
+        
+        return cam_params.extrinsic
 
     def stop(self):
         self.renderer.destroy_window()

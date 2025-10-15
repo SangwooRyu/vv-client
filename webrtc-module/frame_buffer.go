@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
-	"fmt"
 	"sync"
 	"unsafe"
 )
@@ -14,19 +13,28 @@ type FrameBuffer struct {
 	incomplete_frames map[uint32]*ReceivedFrame
 	complete_frames   []*ReceivedFrame
 	frameCounter      uint32
+
+	last_frame_nr uint32
 }
 
 type PacketHeader struct {
 	Framenr     uint32
+	FrameIdx    uint32
 	Framelen    uint32
 	Frameoffset uint32
 	Packetlen   uint32
 }
 
+type FrameInfo struct {
+	Size     uint32 `json:"dsize"`
+	FrameNr  uint32 `json:"frame_nr"`
+	FrameIdx uint32 `json:"frame_idx"`
+}
+
 var PACKET_HEADER_SIZE = uint32(unsafe.Sizeof(PacketHeader{}))
 
 func NewFrameBuffer() *FrameBuffer {
-	return &FrameBuffer{sync.RWMutex{}, make(map[uint32]*ReceivedFrame), make([]*ReceivedFrame, 0), 0}
+	return &FrameBuffer{sync.RWMutex{}, make(map[uint32]*ReceivedFrame), make([]*ReceivedFrame, 0), 0, 0}
 }
 
 func (fc *FrameBuffer) processPacket(packet_data []byte) {
@@ -40,7 +48,7 @@ func (fc *FrameBuffer) processPacket(packet_data []byte) {
 	fc.m.Lock()
 	_, exists := fc.incomplete_frames[p.Framenr]
 	if !exists {
-		r := NewReceivedFrame(p.Framelen, p.Framenr)
+		r := NewReceivedFrame(p.Framelen, p.Framenr, p.FrameIdx)
 		fc.incomplete_frames[p.Framenr] = r
 	}
 	value := fc.incomplete_frames[p.Framenr]
@@ -52,13 +60,31 @@ func (fc *FrameBuffer) processPacket(packet_data []byte) {
 	fc.incomplete_frames[p.Framenr] = value
 
 	if value.currentSize == value.framelen {
-		if p.Framenr%100 == 0 {
-			println("FRAME ", p.Framenr, " COMPLETE")
-		}
+		fc.last_frame_nr = value.framenr
 		fc.complete_frames = append(fc.complete_frames, value)
 		delete(fc.incomplete_frames, p.Framenr)
 	}
 	fc.m.Unlock()
+}
+
+func (fc *FrameBuffer) nextFrameInfo() FrameInfo {
+	fc.m.Lock()
+	defer fc.m.Unlock()
+
+	f := FrameInfo{0, 0, 0}
+
+	if len(fc.complete_frames) == 0 {
+		return f
+	}
+	data_size := fc.complete_frames[0].framelen
+	data_framenr := fc.complete_frames[0].framenr
+	data_frameidx := fc.complete_frames[0].frameidx
+
+	f.Size = data_size
+	f.FrameNr = data_framenr
+	f.FrameIdx = data_frameidx
+
+	return f
 }
 
 func (fc *FrameBuffer) nextFrameSize() uint32 {
@@ -83,6 +109,17 @@ func (fc *FrameBuffer) nextFrameNr() uint32 {
 	return data_framenr
 }
 
+func (fc *FrameBuffer) nextFrameIdx() uint32 {
+	fc.m.Lock()
+	defer fc.m.Unlock()
+
+	if len(fc.complete_frames) == 0 {
+		return 0
+	}
+	data_frameidx := fc.complete_frames[0].frameidx
+	return data_frameidx
+}
+
 func (fc *FrameBuffer) nextFrame() []byte {
 	fc.m.Lock()
 	defer fc.m.Unlock()
@@ -91,16 +128,49 @@ func (fc *FrameBuffer) nextFrame() []byte {
 	}
 
 	data := fc.complete_frames[0].data
-	if fc.frameCounter%100 == 0 {
-		fmt.Println("SENDING FRAME ", fc.frameCounter, len(fc.complete_frames), len(fc.incomplete_frames))
-	}
+	framenr := fc.complete_frames[0].framenr
 	fc.complete_frames = fc.complete_frames[1:]
 	fc.frameCounter = fc.frameCounter + 1
 
 	// Remove old
-	_, exists := fc.incomplete_frames[fc.frameCounter-100]
+	_, exists := fc.incomplete_frames[framenr-100]
 	if exists {
-		delete(fc.incomplete_frames, fc.frameCounter-100)
+		delete(fc.incomplete_frames, framenr-100)
 	}
 	return data
+}
+
+func (fc *FrameBuffer) lastCompleteFrameNr() uint32 {
+	return fc.last_frame_nr
+}
+
+func (fc *FrameBuffer) getBufferSize() uint32 {
+	fc.m.Lock()
+	defer fc.m.Unlock()
+
+	length := len(fc.complete_frames)
+
+	return uint32(length)
+}
+
+func (fc *FrameBuffer) clearUntil(frame_nr uint32) {
+	fc.m.Lock()
+	defer fc.m.Unlock()
+
+	n := 0
+	for i := range fc.complete_frames {
+		if fc.complete_frames[i].framenr >= frame_nr {
+			fc.complete_frames[n] = fc.complete_frames[i]
+			n++
+		}
+	}
+}
+
+func (fc *FrameBuffer) clear() {
+	fc.m.Lock()
+	defer fc.m.Unlock()
+
+	clear(fc.complete_frames)
+	clear(fc.incomplete_frames)
+	fc.frameCounter = 0
 }

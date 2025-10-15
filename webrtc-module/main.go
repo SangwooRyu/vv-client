@@ -159,11 +159,10 @@ func setWebRTC(server_address string) bool {
 		for {
 			_, _, readErr := track.Read(buf)
 			if readErr != nil {
-				panic(err)
+				continue
+				//panic(err)
 			}
-			//proxyConn.SendFramePacket(buf, 20)
 
-			// bufBinary := bytes.NewBuffer(buf[20:])
 			frameBuffer.processPacket(buf[20:])
 		}
 	})
@@ -248,7 +247,6 @@ func setWebRTC(server_address string) bool {
 					panic(candidateErr)
 				}
 			}
-
 		default:
 			println(fmt.Sprintf("Received non-compliant message type %d", wsPacket.MessageType))
 		}
@@ -257,6 +255,15 @@ func setWebRTC(server_address string) bool {
 	wsHandler.StartListening(handleMessageCallback)
 
 	return true
+}
+
+//export getNextFrameInfo
+func getNextFrameInfo() *C.char {
+	f_info := frameBuffer.nextFrameInfo()
+
+	f_json, _ := json.Marshal(f_info)
+
+	return C.CString(string(f_json))
 }
 
 //export getNextFrameSize
@@ -273,6 +280,13 @@ func getNextFrameNr() C.uint {
 	return C.uint(frame_nr)
 }
 
+//export getNextFrameIdx
+func getNextFrameIdx() C.uint {
+	frame_idx := frameBuffer.nextFrameIdx()
+
+	return C.uint(frame_idx)
+}
+
 //export getNextFrame
 func getNextFrame(buffer *C.char) C.uint {
 	data := frameBuffer.nextFrame()
@@ -284,6 +298,13 @@ func getNextFrame(buffer *C.char) C.uint {
 	return C.uint(bytesCopied)
 }
 
+//export getLastDownloadedFrameNr
+func getLastDownloadedFrameNr() C.uint {
+	frame_nr := frameBuffer.lastCompleteFrameNr()
+
+	return C.uint(frame_nr)
+}
+
 //export sendWSMessage
 func sendWSMessage(message_c *C.char, message_type C.int) {
 	message := C.GoString(message_c)
@@ -292,8 +313,13 @@ func sendWSMessage(message_c *C.char, message_type C.int) {
 	wsHandler.SendMessage(WebsocketPacket{1, uint64(messageType), message})
 }
 
-//export clearVars
-func clearVars() {
+//export clearBuffer
+func clearBuffer() {
+	frameBuffer.clear()
+}
+
+//export clearConnection
+func clearConnection() {
 	if cErr := peerConnection.Close(); cErr != nil {
 		fmt.Printf("Cannot close peer connection: %v\n", cErr)
 	}

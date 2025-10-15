@@ -1,4 +1,5 @@
 
+import time
 import asyncio
 import signal
 import threading
@@ -7,6 +8,7 @@ from sshkeyboard import listen_keyboard
 from config import Config
 from renderer import Renderer
 from comm_manager import CommManager
+from protocol_switcher import ProtocolSwitcher
 from result_writer import ResultWriter
 
 async def main(config):
@@ -14,6 +16,7 @@ async def main(config):
     test_mode = config.TEST_MODE
 
     # Communication Manager
+    protocol_switcher = ProtocolSwitcher(config)
     result_writer = ResultWriter(config)
     comm_manager = CommManager(config, result_writer)
     renderer = Renderer(config, result_writer)
@@ -24,30 +27,33 @@ async def main(config):
         print('[Client] Exit Renderer!')
     signal.signal(signal.SIGINT, handler)
 
-    async def on_keyboard_press(key):
-        if key == '0':
-            await comm_manager.switch_mode('dash')
-        elif key == '1':
-            await comm_manager.switch_mode('webrtc')
-
-    def start_keyboard_listener():
-        listen_keyboard(on_press=on_keyboard_press)
-
-    listener_thread = threading.Thread(target=start_keyboard_listener, daemon=True)
-    listener_thread.start()
-
     status = await comm_manager.load_comm_modules()
     if not status:
         exit()
     await comm_manager.start(start_idx=0)
 
     # Rendering Loop
+    target_fps = comm_manager.get_target_fps()
+    frame_duration = 1 / target_fps
     while True:
+        start_time = time.time()
+
         data, dsize = comm_manager.get_next_frame()
         if data:
             renderer.decode(data, dsize)
         renderer.render()
-        await asyncio.sleep(0.01)
+        switch_ongoing = comm_manager.is_switch_ongoing()
+        if not switch_ongoing:
+            cur_mode = comm_manager.get_current_mode()
+            desired_mode = protocol_switcher.decide_protocol(cur_mode, renderer.get_view(), comm_manager.get_network_metric())
+            if cur_mode != desired_mode:
+                print(f'[Client] {desired_mode} recommended!')
+                await comm_manager.switch_mode(desired_mode)
+
+        elapsed_time = time.time() - start_time
+        sleep_time = frame_duration - elapsed_time
+        if sleep_time > 0:
+            await asyncio.sleep(sleep_time)
 
 if __name__ == "__main__":
     config = Config()
