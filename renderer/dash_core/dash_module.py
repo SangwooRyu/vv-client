@@ -112,16 +112,19 @@ class DashModule:
                             response.raise_for_status()
                             data = await response.read()
                         
-                        download_time = time.time() - download_start
+                        download_end = time.time()
+                        download_time = download_end - download_start
                         self.bandwidth_meter.update(download_time, len(data))
                         
                         self.last_downloaded_frame_nr = frame_counter
                         data_pack = {
                             'req_start_ts': f_start_ts, 
+                            'req_end_ts': download_end,
                             'frame_nr': frame_counter,
                             'frame_idx': cur_idx,
                             'current_bw': current_bandwidth,
                             'quality': selected_rep.id,
+                            'protocol':'dash',
                             'data': data
                         }
                         self.download_buf.append(data_pack)

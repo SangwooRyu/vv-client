@@ -43,8 +43,10 @@ class Renderer:
             'frame_nr': data['frame_nr'] if 'frame_nr' in data.keys() else None,
             'frame_idx': data['frame_idx'] if 'frame_idx' in data.keys() else None,
             'req_start_ts': data['req_start_ts'] if 'req_start_ts' in data.keys() else None,
+            'req_end_ts': data['req_end_ts'] if 'req_end_ts' in data.keys() else None,
             'current_bw': data['current_bw'] if 'current_bw' in data.keys() else None,
-            'quality': data['quality'] if 'quality' in data.keys() else None
+            'quality': data['quality'] if 'quality' in data.keys() else None,
+            'protocol': data['protocol'] if 'protocol' in data.keys() else None
         }
 
         res = self.decoding_pool.apply_async(decode_draco_mp, args=(shm.name, shm_out.name, self.decoding_q,))

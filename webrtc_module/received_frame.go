@@ -1,11 +1,21 @@
 package main
 
+type Frame struct {
+	ClientID uint32
+	FrameLen uint32
+	FrameNr  uint32
+	FrameIdx uint32
+	Data     []byte
+}
+
 type ReceivedFrame struct {
-	framelen    uint32
-	frameidx    uint32
-	framenr     uint32
-	currentSize uint32
-	data        []byte
+	framelen          uint32
+	frameidx          uint32
+	framenr           uint32
+	startTimestamp    int64
+	completeTimestamp int64
+	currentSize       uint32
+	data              []byte
 }
 
 func NewReceivedFrame(framelen, framenr uint32, frameidx uint32) *ReceivedFrame {

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"sync"
-	"unsafe"
+	"time"
 )
 
 type FrameBuffer struct {
@@ -20,6 +20,7 @@ type FrameBuffer struct {
 type PacketHeader struct {
 	Framenr     uint32
 	FrameIdx    uint32
+	Timestamp   int64
 	Framelen    uint32
 	Frameoffset uint32
 	Packetlen   uint32
@@ -29,9 +30,11 @@ type FrameInfo struct {
 	Size     uint32 `json:"dsize"`
 	FrameNr  uint32 `json:"frame_nr"`
 	FrameIdx uint32 `json:"frame_idx"`
+	StartTs  int64  `json:"start_ts"`
+	EndTs    int64  `json:"end_ts"`
 }
 
-var PACKET_HEADER_SIZE = uint32(unsafe.Sizeof(PacketHeader{}))
+var PACKET_HEADER_SIZE = uint32(binary.Size(PacketHeader{}))
 
 func NewFrameBuffer() *FrameBuffer {
 	return &FrameBuffer{sync.RWMutex{}, make(map[uint32]*ReceivedFrame), make([]*ReceivedFrame, 0), 0, 0}
@@ -53,13 +56,16 @@ func (fc *FrameBuffer) processPacket(packet_data []byte) {
 	}
 	value := fc.incomplete_frames[p.Framenr]
 
-	// fmt.Printf("[Go] Packet %d %d %d %d\n", p.Framenr, p.Framelen, p.Frameoffset, p.Packetlen)
+	// fmt.Printf("[Client] Packet %d %d %d %d %d %d\n", p.Framenr, p.FrameIdx, p.Timestamp, p.Framelen, p.Frameoffset, p.Packetlen)
 	// fc.incomplete_frames[p.Framenr].Insert(packet_data[PACKET_HEADER_SIZE:PACKET_HEADER_SIZE+p.Packetlen], p.Frameoffset)
 	copy(value.data[p.Frameoffset:p.Frameoffset+p.Packetlen], packet_data[PACKET_HEADER_SIZE:PACKET_HEADER_SIZE+p.Packetlen])
 	value.currentSize = value.currentSize + p.Packetlen
 	fc.incomplete_frames[p.Framenr] = value
 
 	if value.currentSize == value.framelen {
+		now := time.Now().UnixMilli()
+		value.startTimestamp = p.Timestamp
+		value.completeTimestamp = now
 		fc.last_frame_nr = value.framenr
 		fc.complete_frames = append(fc.complete_frames, value)
 		delete(fc.incomplete_frames, p.Framenr)
@@ -71,7 +77,7 @@ func (fc *FrameBuffer) nextFrameInfo() FrameInfo {
 	fc.m.Lock()
 	defer fc.m.Unlock()
 
-	f := FrameInfo{0, 0, 0}
+	f := FrameInfo{0, 0, 0, 0, 0}
 
 	if len(fc.complete_frames) == 0 {
 		return f
@@ -83,6 +89,8 @@ func (fc *FrameBuffer) nextFrameInfo() FrameInfo {
 	f.Size = data_size
 	f.FrameNr = data_framenr
 	f.FrameIdx = data_frameidx
+	f.StartTs = fc.complete_frames[0].startTimestamp
+	f.EndTs = fc.complete_frames[0].completeTimestamp
 
 	return f
 }
@@ -118,6 +126,28 @@ func (fc *FrameBuffer) nextFrameIdx() uint32 {
 	}
 	data_frameidx := fc.complete_frames[0].frameidx
 	return data_frameidx
+}
+
+func (fc *FrameBuffer) nextFrameStartTS() int64 {
+	fc.m.Lock()
+	defer fc.m.Unlock()
+
+	if len(fc.complete_frames) == 0 {
+		return 0
+	}
+	ts := fc.complete_frames[0].startTimestamp
+	return ts
+}
+
+func (fc *FrameBuffer) nextFrameEndTS() int64 {
+	fc.m.Lock()
+	defer fc.m.Unlock()
+
+	if len(fc.complete_frames) == 0 {
+		return 0
+	}
+	ts := fc.complete_frames[0].completeTimestamp
+	return ts
 }
 
 func (fc *FrameBuffer) nextFrame() []byte {

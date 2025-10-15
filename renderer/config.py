@@ -17,7 +17,7 @@ class Config:
 
     # c-shared library path (.dll for Windows, .so for linux)
     # ~/webrtc.dll
-    WEBRTC_MODULE_PATH = 'D:/연구/NOMS2026/dev/vv-client/webrtc-module/webrtc.dll' 
+    WEBRTC_MODULE_PATH = 'D:/연구/NOMS2026/dev/vv-client/webrtc_module/webrtc.dll' 
 
     # Protocol Switch Config
     SWITCH_BUFFER_THRES = 3

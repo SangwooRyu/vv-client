@@ -28,6 +28,9 @@ class CommManager:
         self.webrtc_module = None
         self.dash_module = None
 
+        self.STRING_BUFFER_SIZE = 1024
+        self.string_buffer = ctypes.create_string_buffer(self.STRING_BUFFER_SIZE) # for webrtc_module
+
         self.target_fps = config.MAX_FPS
         self.total_num_frames = 0
         self.latest_returned_frame_nr = -1
@@ -101,6 +104,12 @@ class CommManager:
 
         self.webrtc_module.getNextFrameNr.argtypes = []
         self.webrtc_module.getNextFrameNr.restype = ctypes.c_uint32
+
+        self.webrtc_module.getNextFrameStartTS.argtypes = []
+        self.webrtc_module.getNextFrameStartTS.restype = ctypes.c_int64
+
+        self.webrtc_module.getNextFrameEndTS.argtypes = []
+        self.webrtc_module.getNextFrameEndTS.restype = ctypes.c_int64
 
         self.webrtc_module.getNextFrame.argtypes = [ctypes.c_char_p]
         self.webrtc_module.getNextFrame.restype = ctypes.c_uint32
@@ -217,12 +226,17 @@ class CommManager:
                 if dsize > 0:
                     frame_nr = self.webrtc_module.getNextFrameNr()
                     frame_idx = self.webrtc_module.getNextFrameIdx()
+                    start_ts = self.webrtc_module.getNextFrameStartTS()
+                    end_ts = self.webrtc_module.getNextFrameEndTS()
                     frame_buffer = ctypes.create_string_buffer(dsize)
                     self.webrtc_module.getNextFrame(frame_buffer, dsize)
                     data = {
                         'data': frame_buffer.raw[:dsize],
                         'frame_nr': frame_nr,
-                        'frame_idx': frame_idx
+                        'frame_idx': frame_idx,
+                        'req_start_ts': start_ts / 1000.0,
+                        'req_end_ts': end_ts / 1000.0,
+                        'protocol':'webrtc',
                     }
             elif dsize > 0 and self.is_switch_ongoing():
                 self.switch_ongoing = False
@@ -233,18 +247,24 @@ class CommManager:
             if dsize > 0:
                 frame_nr = self.webrtc_module.getNextFrameNr()
                 frame_idx = self.webrtc_module.getNextFrameIdx()
+                start_ts = self.webrtc_module.getNextFrameStartTS()
+                end_ts = self.webrtc_module.getNextFrameEndTS()
                 frame_buffer = ctypes.create_string_buffer(dsize)
                 self.webrtc_module.getNextFrame(frame_buffer, dsize)
                 data = {
                     'data': frame_buffer.raw[:dsize],
                     'frame_nr': frame_nr,
-                    'frame_idx': frame_idx
+                    'frame_idx': frame_idx,
+                    'req_start_ts': start_ts / 1000.0,
+                    'req_end_ts': end_ts / 1000.0,
+                    'protocol':'webrtc',
                 }
                 if self.is_switch_ongoing():
                     self.switch_ongoing = False
                     self.switch_start_time = None
-            
+        
             elif self.is_switch_ongoing():
                 data, dsize = self.dash_module.get_next_frame()
 
         return data, dsize
+    

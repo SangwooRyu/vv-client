@@ -1,21 +1,26 @@
 package main
 
+/*
+#include <stdint.h>
+*/
+import "C"
 import (
-	"C"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/pion/interceptor"
 	"github.com/pion/interceptor/pkg/nack"
+	"github.com/pion/interceptor/pkg/stats"
 	"github.com/pion/interceptor/pkg/twcc"
+
+	"unsafe"
+
 	"github.com/pion/sdp/v3"
 	"github.com/pion/webrtc/v3"
 )
-import "unsafe"
 
 const (
 	Idle     int = 0
@@ -26,9 +31,24 @@ const (
 	Finished int = 5
 )
 
+type NetworkStats struct {
+	sync.Mutex
+	Timestamp         int64
+	BytesReceived     uint64
+	PacketsLost       int64
+	Jitter            float64
+	CurrentBitrateBPS float64 // Bits per second
+}
+
 var api *webrtc.API
 var peerConnection *webrtc.PeerConnection
 var wsHandler *WebsocketHandler
+
+// Variables for stat collector
+var statsGetter stats.Getter
+
+var net_stats *NetworkStats
+var statCollectDone chan struct{}
 
 var frameBuffer *FrameBuffer
 
@@ -36,7 +56,7 @@ var state = Idle
 
 //export connect
 func connect(server_addr_c *C.char) bool {
-	fmt.Println("Initializing WebRTC Module")
+	fmt.Println("[Client] Initializing WebRTC Module")
 	frameBuffer = NewFrameBuffer()
 
 	server_addr := C.GoString(server_addr_c)
@@ -81,15 +101,26 @@ func setWebRTC(server_address string) bool {
 		panic(err)
 	}
 
-	responder, _ := nack.NewResponderInterceptor()
-	i.Add(responder)
+	statsInterceptorFactory, err := stats.NewInterceptor()
+	if err != nil {
+		panic(err)
+	}
+	statsInterceptorFactory.OnNewPeerConnection(func(id string, g stats.Getter) {
+		statsGetter = g
+	})
+	i.Add(statsInterceptorFactory)
 
 	generator, err := twcc.NewSenderInterceptor(twcc.SendInterval(1 * time.Millisecond))
 	if err != nil {
 		panic(err)
 	}
-
 	i.Add(generator)
+
+	twccInt, _ := twcc.NewHeaderExtensionInterceptor()
+	i.Add(twccInt)
+
+	responder, _ := nack.NewResponderInterceptor()
+	i.Add(responder)
 
 	nackGenerator, _ := nack.NewGeneratorInterceptor()
 	i.Add(nackGenerator)
@@ -106,17 +137,12 @@ func setWebRTC(server_address string) bool {
 			},
 		},
 	})
-
 	if err != nil {
 		panic(err)
 	}
 
-	// defer func() {
-	// 	fmt.Printf("Called")
-	// 	if cErr := peerConnection.Close(); cErr != nil {
-	// 		fmt.Printf("Cannot close peer connection: %v\n", cErr)
-	// 	}
-	// }()
+	net_stats = &NetworkStats{}
+	statCollectDone = make(chan struct{})
 
 	wsHandler = NewWSHandler(server_address, "/")
 	peerConnection.OnICECandidate(func(c *webrtc.ICECandidate) {
@@ -135,26 +161,34 @@ func setWebRTC(server_address string) bool {
 	})
 
 	peerConnection.OnConnectionStateChange(func(s webrtc.PeerConnectionState) {
-		fmt.Printf("Peer connection state has changed: %s\n", s.String())
-		if s == webrtc.PeerConnectionStateFailed {
-			fmt.Println("Peer connection has gone to failed exiting")
-			os.Exit(0)
+		fmt.Printf("[Client] Peer connection state has changed: %s\n", s.String())
+		switch s {
+		case webrtc.PeerConnectionStateFailed:
+			fmt.Println("[Client] Peer connection has gone to failed exiting")
+		case webrtc.PeerConnectionStateDisconnected:
+			if statCollectDone != nil {
+				close(statCollectDone)
+			}
+		case webrtc.PeerConnectionStateClosed:
+			if statCollectDone != nil {
+				close(statCollectDone)
+			}
 		}
-		// if s == webrtc.PeerConnectionStateConnected {
-		// 	proxyConn.SetWsHandler(wsHandler)
-		// }
 	})
 
 	peerConnection.OnTrack(func(track *webrtc.TrackRemote, receiver *webrtc.RTPReceiver) {
-		println("OnTrack has been called")
-		println("MIME type:", track.Codec().MimeType)
-		println("Payload type:", track.PayloadType())
+		println("[Client] OnTrack has been called")
+		println("[Client] MIME type:", track.Codec().MimeType)
+		println("[Client] Payload type:", track.PayloadType())
 
 		codecName := strings.Split(track.Codec().RTPCodecCapability.MimeType, "/")
-		fmt.Printf("Track of type %d has started: %s \n", track.PayloadType(), codecName)
+		fmt.Printf("[Client] Track of type %d has started: %s \n", track.PayloadType(), codecName)
 
 		// Create buffer to receive incoming track data, using 1300 bytes - header bytes
-		buf := make([]byte, 1220)
+		buf := make([]byte, 1300)
+
+		ssrc := uint32(track.SSRC())
+		go runStatsCollector(ssrc)
 
 		for {
 			_, _, readErr := track.Read(buf)
@@ -168,12 +202,12 @@ func setWebRTC(server_address string) bool {
 	})
 
 	var state = Idle
-	println("Current state:", state)
+	println("[Client] Current state:", state)
 	// CLIENT CB
 	var handleMessageCallback = func(wsPacket WebsocketPacket) {
 		switch wsPacket.MessageType {
 		case 1: // hello
-			fmt.Println("WebRTCPeer: Received hello")
+			fmt.Println("[Client] WebRTCPeer: Received hello")
 			offer, err := peerConnection.CreateOffer(nil)
 			if err != nil {
 				panic(err)
@@ -187,9 +221,9 @@ func setWebRTC(server_address string) bool {
 			}
 			wsHandler.SendMessage(WebsocketPacket{1, 2, string(payload)})
 			state = Hello
-			fmt.Printf("WebRTCPeer: Current state: %d\n", state)
+			fmt.Printf("[Client] WebRTCPeer: Current state: %d\n", state)
 		case 2: // offer
-			fmt.Println("WebRTCPeer: Received offer")
+			fmt.Println("[Client] WebRTCPeer: Received offer")
 			offer := webrtc.SessionDescription{}
 			err := json.Unmarshal([]byte(wsPacket.Message), &offer)
 			if err != nil {
@@ -212,9 +246,9 @@ func setWebRTC(server_address string) bool {
 			}
 			wsHandler.SendMessage(WebsocketPacket{1, 3, string(payload)})
 			state = Offer
-			fmt.Printf("WebRTCPeer: Current state: %d\n", state)
+			fmt.Printf("[Client] WebRTCPeer: Current state: %d\n", state)
 		case 3: // answer
-			fmt.Println("WebRTCPeer: Received answer")
+			fmt.Println("[Client] WebRTCPeer: Received answer")
 			answer := webrtc.SessionDescription{}
 			err := json.Unmarshal([]byte(wsPacket.Message), &answer)
 			if err != nil {
@@ -235,9 +269,9 @@ func setWebRTC(server_address string) bool {
 			}
 			candidatesMux.Unlock()
 			state = Answer
-			fmt.Printf("WebRTCPeer: Current state: %d\n", state)
+			fmt.Printf("[Client] WebRTCPeer: Current state: %d\n", state)
 		case 4: // candidate
-			fmt.Println("WebRTCPeer: Received candidate")
+			fmt.Println("[Client] WebRTCPeer: Received candidate")
 			candidate := wsPacket.Message
 			desc := peerConnection.RemoteDescription()
 			if desc == nil {
@@ -248,22 +282,13 @@ func setWebRTC(server_address string) bool {
 				}
 			}
 		default:
-			println(fmt.Sprintf("Received non-compliant message type %d", wsPacket.MessageType))
+			println(fmt.Sprintf("[Client] Received non-compliant message type %d", wsPacket.MessageType))
 		}
 	}
 
 	wsHandler.StartListening(handleMessageCallback)
 
 	return true
-}
-
-//export getNextFrameInfo
-func getNextFrameInfo() *C.char {
-	f_info := frameBuffer.nextFrameInfo()
-
-	f_json, _ := json.Marshal(f_info)
-
-	return C.CString(string(f_json))
 }
 
 //export getNextFrameSize
@@ -285,6 +310,20 @@ func getNextFrameIdx() C.uint {
 	frame_idx := frameBuffer.nextFrameIdx()
 
 	return C.uint(frame_idx)
+}
+
+//export getNextFrameStartTS
+func getNextFrameStartTS() C.int64_t {
+	ts := frameBuffer.nextFrameStartTS()
+
+	return C.int64_t(ts)
+}
+
+//export getNextFrameEndTS
+func getNextFrameEndTS() C.int64_t {
+	ts := frameBuffer.nextFrameEndTS()
+
+	return C.int64_t(ts)
 }
 
 //export getNextFrame
@@ -321,7 +360,7 @@ func clearBuffer() {
 //export clearConnection
 func clearConnection() {
 	if cErr := peerConnection.Close(); cErr != nil {
-		fmt.Printf("Cannot close peer connection: %v\n", cErr)
+		fmt.Printf("[Client] Cannot close peer connection: %v\n", cErr)
 	}
 
 	if wsHandler != nil && wsHandler.conn != nil {
@@ -330,6 +369,49 @@ func clearConnection() {
 
 	api = nil
 	wsHandler = nil
+}
+
+func runStatsCollector(ssrc uint32) {
+	fmt.Println("[Client] WebRTC stats collector started.")
+	ticker := time.NewTicker(1 * time.Second)
+	defer ticker.Stop()
+
+	var previousTimestamp time.Time
+	var previousBytesReceived uint64
+	var currentBitrateBPS float64 = 0.0
+
+	for {
+		select {
+		case <-ticker.C:
+			stats_all := statsGetter.Get(ssrc)
+			ibd_stats := stats_all.InboundRTPStreamStats
+			now := time.Now()
+			if !previousTimestamp.IsZero() {
+				secondsElapsed := now.Sub(previousTimestamp).Seconds()
+				bytesDelta := float64(ibd_stats.BytesReceived - previousBytesReceived)
+
+				currentBitrateBPS = (bytesDelta * 8) / secondsElapsed
+			}
+			previousTimestamp = now
+			previousBytesReceived = ibd_stats.BytesReceived
+
+			// If need loss rate
+			// 		packets_losts := float64(ibd_stats.PacketsLost - prev_stats.PacketsLost)
+			// 		packets_received := float64(ibd_stats.PacketsReceived - prev_stats.PacketsReceived)
+			// 		loss := packets_losts / (packets_received + packets_losts)
+
+			net_stats.Lock()
+			net_stats.Timestamp = now.UnixMilli()
+			net_stats.BytesReceived = ibd_stats.BytesReceived
+			net_stats.PacketsLost = ibd_stats.PacketsLost
+			net_stats.Jitter = ibd_stats.Jitter
+			net_stats.CurrentBitrateBPS = currentBitrateBPS
+			net_stats.Unlock()
+		case <-statCollectDone:
+			fmt.Println("[Client] WebRTC stats collector stopping.")
+			return
+		}
+	}
 }
 
 func main() {

@@ -24,11 +24,11 @@ type WebsocketHandler struct {
 }
 
 func NewWSHandler(addr, path string) *WebsocketHandler {
-	fmt.Printf("WebRTCPeer: NewWSHandler: addr %s, path %s\n", addr, path)
+	fmt.Printf("[Client] WebRTCPeer: NewWSHandler: addr %s, path %s\n", addr, path)
 	u := url.URL{Scheme: "ws", Host: addr, Path: path}
 	conn, _, err := websocket.DefaultDialer.Dial(u.String(), nil)
 	if err != nil {
-		fmt.Printf("WebRTCPeer: NewWSHandler: ERROR: %s\n", err)
+		fmt.Printf("[Client] WebRTCPeer: NewWSHandler: ERROR: %s\n", err)
 		panic(err)
 	}
 	return &WebsocketHandler{conn, sync.RWMutex{}}
@@ -39,14 +39,14 @@ func (w *WebsocketHandler) StartListening(cb WebsocketCallback) {
 		for {
 			_, message, err := w.conn.ReadMessage()
 			if err != nil {
-				fmt.Printf("WebRTCPeer: StartListening: ERROR: %s\n", err)
+				fmt.Printf("[Client] WebRTCPeer: StartListening: ERROR: %s\n", err)
 				break
 			}
 			v := strings.Split(string(message), "@")
 			clientID, _ := strconv.ParseUint(v[0], 10, 64)
 			messageType, _ := strconv.ParseUint(v[1], 10, 64)
 			wsPacket := WebsocketPacket{clientID, messageType, v[2]}
-			fmt.Printf("WebRTCPeer: This is %d and received message of type %d from the server\n", clientID, messageType)
+			fmt.Printf("[Client] WebRTCPeer: This is %d and received message of type %d from the server\n", clientID, messageType)
 			cb(wsPacket)
 		}
 	}()
