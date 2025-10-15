@@ -99,17 +99,8 @@ class CommManager:
         self.webrtc_module.connect.argtypes = [ctypes.c_char_p]
         self.webrtc_module.connect.restype = ctypes.c_bool
 
-        self.webrtc_module.getNextFrameSize.argtypes = []
-        self.webrtc_module.getNextFrameSize.restype = ctypes.c_uint32
-
-        self.webrtc_module.getNextFrameNr.argtypes = []
-        self.webrtc_module.getNextFrameNr.restype = ctypes.c_uint32
-
-        self.webrtc_module.getNextFrameStartTS.argtypes = []
-        self.webrtc_module.getNextFrameStartTS.restype = ctypes.c_int64
-
-        self.webrtc_module.getNextFrameEndTS.argtypes = []
-        self.webrtc_module.getNextFrameEndTS.restype = ctypes.c_int64
+        self.webrtc_module.getNextFrameInfo.argtypes = [ctypes.c_char_p, ctypes.c_int]
+        self.webrtc_module.getNextFrameInfo.restype = ctypes.c_int
 
         self.webrtc_module.getNextFrame.argtypes = [ctypes.c_char_p]
         self.webrtc_module.getNextFrame.restype = ctypes.c_uint32
@@ -222,20 +213,19 @@ class CommManager:
             data, dsize = self.dash_module.get_next_frame()
 
             if dsize <= 0 and self.is_switch_ongoing():
-                dsize = self.webrtc_module.getNextFrameSize()
+                bytes_copied = self.webrtc_module.getNextFrameInfo(self.string_buffer, self.STRING_BUFFER_SIZE)
+                finfo_str = self.string_buffer.raw[:bytes_copied].decode('utf-8')
+                finfo = json.loads(finfo_str)
+                dsize = finfo['dsize']
                 if dsize > 0:
-                    frame_nr = self.webrtc_module.getNextFrameNr()
-                    frame_idx = self.webrtc_module.getNextFrameIdx()
-                    start_ts = self.webrtc_module.getNextFrameStartTS()
-                    end_ts = self.webrtc_module.getNextFrameEndTS()
                     frame_buffer = ctypes.create_string_buffer(dsize)
                     self.webrtc_module.getNextFrame(frame_buffer, dsize)
                     data = {
                         'data': frame_buffer.raw[:dsize],
-                        'frame_nr': frame_nr,
-                        'frame_idx': frame_idx,
-                        'req_start_ts': start_ts / 1000.0,
-                        'req_end_ts': end_ts / 1000.0,
+                        'frame_nr': finfo['frame_nr'],
+                        'frame_idx': finfo['frame_idx'],
+                        'req_start_ts': finfo['start_ts'] / 1000.0,
+                        'req_end_ts': finfo['end_ts'] / 1000.0,
                         'protocol':'webrtc',
                     }
             elif dsize > 0 and self.is_switch_ongoing():
@@ -243,20 +233,19 @@ class CommManager:
                 self.switch_start_time = None
 
         elif self.mode == 1:
-            dsize = self.webrtc_module.getNextFrameSize()
+            bytes_copied = self.webrtc_module.getNextFrameInfo(self.string_buffer, self.STRING_BUFFER_SIZE)
+            finfo_str = self.string_buffer.raw[:bytes_copied].decode('utf-8')
+            finfo = json.loads(finfo_str)
+            dsize = finfo['dsize']
             if dsize > 0:
-                frame_nr = self.webrtc_module.getNextFrameNr()
-                frame_idx = self.webrtc_module.getNextFrameIdx()
-                start_ts = self.webrtc_module.getNextFrameStartTS()
-                end_ts = self.webrtc_module.getNextFrameEndTS()
                 frame_buffer = ctypes.create_string_buffer(dsize)
                 self.webrtc_module.getNextFrame(frame_buffer, dsize)
                 data = {
                     'data': frame_buffer.raw[:dsize],
-                    'frame_nr': frame_nr,
-                    'frame_idx': frame_idx,
-                    'req_start_ts': start_ts / 1000.0,
-                    'req_end_ts': end_ts / 1000.0,
+                    'frame_nr': finfo['frame_nr'],
+                    'frame_idx': finfo['frame_idx'],
+                    'req_start_ts': finfo['start_ts'] / 1000.0,
+                    'req_end_ts': finfo['end_ts'] / 1000.0,
                     'protocol':'webrtc',
                 }
                 if self.is_switch_ongoing():

@@ -22,6 +22,7 @@ typedef struct { const char *p; ptrdiff_t n; } _GoString_;
 #line 3 "main.go"
 
 #include <stdint.h>
+#include <string.h>
 
 #line 1 "cgo-generated-wrapper"
 
@@ -80,6 +81,7 @@ extern "C" {
 #endif
 
 extern __declspec(dllexport) GoUint8 connect(char* server_addr_c);
+extern __declspec(dllexport) int getNextFrameInfo(char* buffer, int bufferLen);
 extern __declspec(dllexport) unsigned int getNextFrameSize();
 extern __declspec(dllexport) unsigned int getNextFrameNr();
 extern __declspec(dllexport) unsigned int getNextFrameIdx();

@@ -2,6 +2,7 @@ package main
 
 /*
 #include <stdint.h>
+#include <string.h>
 */
 import "C"
 import (
@@ -289,6 +290,20 @@ func setWebRTC(server_address string) bool {
 	wsHandler.StartListening(handleMessageCallback)
 
 	return true
+}
+
+//export getNextFrameInfo
+func getNextFrameInfo(buffer *C.char, bufferLen C.int) C.int {
+	finfo := frameBuffer.nextFrameInfo()
+	jsonData, _ := json.Marshal(finfo)
+
+	if len(jsonData) > int(bufferLen) {
+		return -1
+	}
+
+	C.memcpy(unsafe.Pointer(buffer), unsafe.Pointer(&jsonData[0]), C.size_t(len(jsonData)))
+
+	return C.int(len(jsonData))
 }
 
 //export getNextFrameSize
