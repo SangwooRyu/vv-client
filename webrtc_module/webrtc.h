@@ -89,6 +89,8 @@ extern __declspec(dllexport) int64_t getNextFrameStartTS();
 extern __declspec(dllexport) int64_t getNextFrameEndTS();
 extern __declspec(dllexport) unsigned int getNextFrame(char* buffer);
 extern __declspec(dllexport) unsigned int getLastDownloadedFrameNr();
+extern __declspec(dllexport) double getCurrentBps();
+extern __declspec(dllexport) double getCurrentLossRate();
 extern __declspec(dllexport) void sendWSMessage(char* message_c, int message_type);
 extern __declspec(dllexport) void clearBuffer();
 extern __declspec(dllexport) void clearConnection();

@@ -108,6 +108,12 @@ class CommManager:
         self.webrtc_module.getLastDownloadedFrameNr.argtypes = []
         self.webrtc_module.getLastDownloadedFrameNr.restype = ctypes.c_uint32
 
+        self.webrtc_module.getCurrentBps.argtypes = []
+        self.webrtc_module.getCurrentBps.restype = ctypes.c_double
+
+        self.webrtc_module.getCurrentLossRate.argtypes = []
+        self.webrtc_module.getCurrentLossRate.restype = ctypes.c_double
+
         self.webrtc_module.clearBuffer.argtypes = []
 
         self.webrtc_module.sendWSMessage.argtypes = [ctypes.c_char_p, ctypes.c_int32]
@@ -192,9 +198,29 @@ class CommManager:
     def get_target_fps(self):
         return self.target_fps
     
+    def get_current_bps(self):
+        bps = -1.0
+        if self.mode == 0:
+            bps = self.dash_module.get_current_bps()
+        elif self.mode == 1:
+            bps = self.webrtc_module.getCurrentBps()
+        return bps
+    
+    def get_current_loss_rate(self):
+        loss_rate = 100.0
+        if self.mode == 0:
+            loss_rate = 0.0 # As DASH is TCP
+        elif self.mode == 1:
+            loss_rate = self.webrtc_module.getCurrentLossRate()
+        return loss_rate
+    
     def get_network_metric(self):
+        mbps = self.get_current_bps() / 1000000.0
+        loss_rate = self.get_current_loss_rate()
         return {
-            'bw': 800.0
+            'throughput': mbps,
+            'loss_rate': loss_rate,
+            'protocol': self.mode
         }
     
     def _get_last_downloaded_frame_nr(self, mode):
@@ -204,56 +230,52 @@ class CommManager:
         elif mode == 1:
             frame_nr = self.webrtc_module.getLastDownloadedFrameNr()
             return frame_nr
+        
+    def get_webrtc_frame(self):
+        data = None
+        dsize = 0
 
+        bytes_copied = self.webrtc_module.getNextFrameInfo(self.string_buffer, self.STRING_BUFFER_SIZE)
+        if bytes_copied <= 0:
+            return data, dsize
+        finfo_str = self.string_buffer.raw[:bytes_copied].decode('utf-8')
+        finfo = json.loads(finfo_str)
+        dsize = finfo['dsize']
+        if dsize > 0:
+            frame_buffer = ctypes.create_string_buffer(dsize)
+            self.webrtc_module.getNextFrame(frame_buffer, dsize)
+            start_ts = finfo['start_ts'] / 1000.0
+            end_ts = finfo['end_ts'] / 1000.0
+            data = {
+                'data': frame_buffer.raw[:dsize],
+                'frame_nr': finfo['frame_nr'],
+                'frame_idx': finfo['frame_idx'],
+                'req_start_ts': start_ts,
+                'req_end_ts': end_ts,
+                'estimated_bw': None,
+                'frame_bps': (dsize * 8) / (end_ts - start_ts),
+                'quality': None,
+                'protocol':'webrtc',
+            }
+        return data, dsize
+    
     def get_next_frame(self):
         data = None
         dsize = 0
 
         if self.mode == 0:
             data, dsize = self.dash_module.get_next_frame()
-
             if dsize <= 0 and self.is_switch_ongoing():
-                bytes_copied = self.webrtc_module.getNextFrameInfo(self.string_buffer, self.STRING_BUFFER_SIZE)
-                finfo_str = self.string_buffer.raw[:bytes_copied].decode('utf-8')
-                finfo = json.loads(finfo_str)
-                dsize = finfo['dsize']
-                if dsize > 0:
-                    frame_buffer = ctypes.create_string_buffer(dsize)
-                    self.webrtc_module.getNextFrame(frame_buffer, dsize)
-                    data = {
-                        'data': frame_buffer.raw[:dsize],
-                        'frame_nr': finfo['frame_nr'],
-                        'frame_idx': finfo['frame_idx'],
-                        'req_start_ts': finfo['start_ts'] / 1000.0,
-                        'req_end_ts': finfo['end_ts'] / 1000.0,
-                        'protocol':'webrtc',
-                    }
-            elif dsize > 0 and self.is_switch_ongoing():
-                self.switch_ongoing = False
-                self.switch_start_time = None
-
-        elif self.mode == 1:
-            bytes_copied = self.webrtc_module.getNextFrameInfo(self.string_buffer, self.STRING_BUFFER_SIZE)
-            finfo_str = self.string_buffer.raw[:bytes_copied].decode('utf-8')
-            finfo = json.loads(finfo_str)
-            dsize = finfo['dsize']
-            if dsize > 0:
-                frame_buffer = ctypes.create_string_buffer(dsize)
-                self.webrtc_module.getNextFrame(frame_buffer, dsize)
-                data = {
-                    'data': frame_buffer.raw[:dsize],
-                    'frame_nr': finfo['frame_nr'],
-                    'frame_idx': finfo['frame_idx'],
-                    'req_start_ts': finfo['start_ts'] / 1000.0,
-                    'req_end_ts': finfo['end_ts'] / 1000.0,
-                    'protocol':'webrtc',
-                }
-                if self.is_switch_ongoing():
-                    self.switch_ongoing = False
-                    self.switch_start_time = None
+                data, dsize = self.get_webrtc_frame()
+                # Later change logic to drain webrtc buffer fist when WebRTC -> DASH
         
-            elif self.is_switch_ongoing():
+        elif self.mode == 1:
+            data, dsize = self.get_webrtc_frame()
+            if dsize <= 0 and self.is_switch_ongoing():
                 data, dsize = self.dash_module.get_next_frame()
 
+        if dsize > 0 and self.is_switch_ongoing():
+            self.switch_ongoing = False
+            self.switch_start_time = None
+        
         return data, dsize
-    

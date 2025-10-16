@@ -72,6 +72,10 @@ class DashModule:
     def get_last_downloaded_frame_nr(self):
         return self.last_downloaded_frame_nr
     
+    def get_current_bps(self):
+        current_bandwidth = self.bandwidth_meter.get_bandwidth_bps()
+        return current_bandwidth
+    
     def get_buffer_size(self):
         if self.download_buf:
             return len(self.download_buf)
@@ -114,7 +118,8 @@ class DashModule:
                         
                         download_end = time.time()
                         download_time = download_end - download_start
-                        self.bandwidth_meter.update(download_time, len(data))
+                        frame_bps = (len(data) * 8) / download_time
+                        self.bandwidth_meter.update(frame_bps)
                         
                         self.last_downloaded_frame_nr = frame_counter
                         data_pack = {
@@ -122,7 +127,8 @@ class DashModule:
                             'req_end_ts': download_end,
                             'frame_nr': frame_counter,
                             'frame_idx': cur_idx,
-                            'current_bw': current_bandwidth,
+                            'estimated_bw': current_bandwidth,
+                            'frame_bps': frame_bps,
                             'quality': selected_rep.id,
                             'protocol':'dash',
                             'data': data

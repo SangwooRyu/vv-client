@@ -5,9 +5,8 @@ class BandwidthMeter:
         self.alpha = alpha
         self.bandwidth_bps = None
 
-    def update(self, download_time_sec, download_size_bytes):
-        if download_time_sec > 0:
-            current_bps = (download_size_bytes * 8) / download_time_sec
+    def update(self, current_bps):
+        if current_bps > 0:
             if self.bandwidth_bps is None:
                 self.bandwidth_bps = current_bps
             else:

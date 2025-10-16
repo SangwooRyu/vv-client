@@ -37,6 +37,7 @@ type NetworkStats struct {
 	Timestamp         int64
 	BytesReceived     uint64
 	PacketsLost       int64
+	LossRate          float64
 	Jitter            float64
 	CurrentBitrateBPS float64 // Bits per second
 }
@@ -170,10 +171,10 @@ func setWebRTC(server_address string) bool {
 			if statCollectDone != nil {
 				close(statCollectDone)
 			}
-		case webrtc.PeerConnectionStateClosed:
-			if statCollectDone != nil {
-				close(statCollectDone)
-			}
+			// case webrtc.PeerConnectionStateClosed:
+			// 	if statCollectDone != nil {
+			// 		close(statCollectDone)
+			// 	}
 		}
 	})
 
@@ -296,13 +297,11 @@ func setWebRTC(server_address string) bool {
 func getNextFrameInfo(buffer *C.char, bufferLen C.int) C.int {
 	finfo := frameBuffer.nextFrameInfo()
 	jsonData, _ := json.Marshal(finfo)
-
 	if len(jsonData) > int(bufferLen) {
 		return -1
 	}
 
 	C.memcpy(unsafe.Pointer(buffer), unsafe.Pointer(&jsonData[0]), C.size_t(len(jsonData)))
-
 	return C.int(len(jsonData))
 }
 
@@ -359,6 +358,24 @@ func getLastDownloadedFrameNr() C.uint {
 	return C.uint(frame_nr)
 }
 
+//export getCurrentBps
+func getCurrentBps() C.double {
+	net_stats.Lock()
+	current_bps := net_stats.CurrentBitrateBPS
+	net_stats.Unlock()
+
+	return C.double(current_bps)
+}
+
+//export getCurrentLossRate
+func getCurrentLossRate() C.double {
+	net_stats.Lock()
+	loss_rate := net_stats.LossRate
+	net_stats.Unlock()
+
+	return C.double(loss_rate)
+}
+
 //export sendWSMessage
 func sendWSMessage(message_c *C.char, message_type C.int) {
 	message := C.GoString(message_c)
@@ -388,17 +405,22 @@ func clearConnection() {
 
 func runStatsCollector(ssrc uint32) {
 	fmt.Println("[Client] WebRTC stats collector started.")
-	ticker := time.NewTicker(1 * time.Second)
+	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 
 	var previousTimestamp time.Time
 	var previousBytesReceived uint64
+	var previousPacketsReceived uint64 = 0
+	var previousPacketsLost int64 = 0
 	var currentBitrateBPS float64 = 0.0
 
 	for {
 		select {
 		case <-ticker.C:
 			stats_all := statsGetter.Get(ssrc)
+			if stats_all == nil {
+				continue
+			}
 			ibd_stats := stats_all.InboundRTPStreamStats
 			now := time.Now()
 			if !previousTimestamp.IsZero() {
@@ -410,15 +432,15 @@ func runStatsCollector(ssrc uint32) {
 			previousTimestamp = now
 			previousBytesReceived = ibd_stats.BytesReceived
 
-			// If need loss rate
-			// 		packets_losts := float64(ibd_stats.PacketsLost - prev_stats.PacketsLost)
-			// 		packets_received := float64(ibd_stats.PacketsReceived - prev_stats.PacketsReceived)
-			// 		loss := packets_losts / (packets_received + packets_losts)
+			packets_losts := float64(ibd_stats.PacketsLost - previousPacketsLost)
+			packets_received := float64(ibd_stats.PacketsReceived - previousPacketsReceived)
+			loss_rate := 100 * packets_losts / (packets_received + packets_losts)
 
 			net_stats.Lock()
 			net_stats.Timestamp = now.UnixMilli()
 			net_stats.BytesReceived = ibd_stats.BytesReceived
 			net_stats.PacketsLost = ibd_stats.PacketsLost
+			net_stats.LossRate = loss_rate
 			net_stats.Jitter = ibd_stats.Jitter
 			net_stats.CurrentBitrateBPS = currentBitrateBPS
 			net_stats.Unlock()

@@ -4,6 +4,9 @@ class Config:
     TEST_MODE = True
     INITIAL_MODE = 0 # 0 for DASH, 1 for WebRTC
 
+    TOTAL_FRAMES_TO_PLAY = 1800 # 60 second for 30 fps video -> 60 * 30
+    TIMEOUT_SECONDS = 10.0 # timeout on the end of the video
+
     # Target data name to receive
     TARGET_DATA = 'phil9'
     MAX_FPS = 60 # actual video fps will be in MPD file
@@ -20,13 +23,19 @@ class Config:
     WEBRTC_MODULE_PATH = 'D:/연구/NOMS2026/dev/vv-client/webrtc_module/webrtc.dll' 
 
     # Protocol Switch Config
+    USE_AUTO_SWITCH = False
     SWITCH_BUFFER_THRES = 3
     SWITCH_TIMEOUT = 5.0
     # Interaction Threshold
     CAM_TRANSL_THRES = 100.0
     CAM_ROT_THRES = 15.0
     # Network Threshold
-    BW_THRES = 200.0
+    THROUGHPUT_THRES = 50.0 # Mbps
+    LATENCY_THRES = 4.0 # second
+    LOSS_RATE_THRES = 10.0 # %
+
+    # Latency window size
+    LATENCY_WINDOW_SIZE = 1.0
     # Idle Threshold
     IDLE_THRES = 5.0
     # To calculate camera movement

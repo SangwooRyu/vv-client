@@ -1,5 +1,5 @@
 
-
+import time
 import numpy as np
 import open3d as o3d
 import multiprocessing as mp
@@ -21,13 +21,12 @@ class Renderer:
         self.decoding_manager = mp.Manager()
         self.decoding_q = self.decoding_manager.Queue()
         self.decoding_pool = mp.Pool(processes=4)
-    
-        self.created_shms = []
+
         self.managed_shms = {}
 
     def __del__(self):
         self.decoding_manager.shutdown()
-        self.renderer.stop()
+        # self.renderer.stop()
 
     # Add to decoding queue
     def decode(self, data, data_size):
@@ -38,21 +37,18 @@ class Renderer:
         self.managed_shms[shm.name] = {
             'shm': shm,
         }
-        self.managed_shms[shm_out.name] = {
-            'shm': shm_out,
-            'frame_nr': data['frame_nr'] if 'frame_nr' in data.keys() else None,
-            'frame_idx': data['frame_idx'] if 'frame_idx' in data.keys() else None,
-            'req_start_ts': data['req_start_ts'] if 'req_start_ts' in data.keys() else None,
-            'req_end_ts': data['req_end_ts'] if 'req_end_ts' in data.keys() else None,
-            'current_bw': data['current_bw'] if 'current_bw' in data.keys() else None,
-            'quality': data['quality'] if 'quality' in data.keys() else None,
-            'protocol': data['protocol'] if 'protocol' in data.keys() else None
-        }
+        shm_obj = data.copy()
+        shm_obj['shm'] = shm_out
 
+        self.managed_shms[shm_out.name] = shm_obj
         res = self.decoding_pool.apply_async(decode_draco_mp, args=(shm.name, shm_out.name, self.decoding_q,))
 
     # Get from decoding queue and render
     def render(self):
+        render_info = {
+            'latency': -1,
+            'frame_nr': -1
+        }
         if not self.decoding_q.empty():
             pcd_info = self.decoding_q.get()
             shm_from_worker = None
@@ -63,11 +59,21 @@ class Renderer:
                 self.pcd_to_render.points = o3d.utility.Vector3dVector(np.ascontiguousarray(pcd_array_nd[:, :3]))
                 self.pcd_to_render.colors = o3d.utility.Vector3dVector(np.ascontiguousarray(pcd_array_nd[:, 3:]))
                 self.update_scene()
+                end_ts = time.time()
 
                 del pcd_array, pcd_array_nd
             finally:
                 if shm_from_worker:
                     shm_clean_1 = self.managed_shms.pop(pcd_info['name'])
+
+                    e2e_latency = end_ts - shm_clean_1['req_start_ts']
+                    shm_clean_1['end_ts'] = end_ts
+                    shm_clean_1['latency'] = e2e_latency
+
+                    render_info['frame_nr'] = shm_clean_1['frame_nr']
+                    render_info['latency'] = e2e_latency
+                    render_info['end_ts'] = end_ts
+
                     self.result_writer.write_record(shm_clean_1)
 
                     shm_clean_1['shm'].close()
@@ -76,6 +82,8 @@ class Renderer:
                     shm_clean_2 = self.managed_shms.pop(pcd_info['name_in'])
                     shm_clean_2['shm'].close()
                     shm_clean_2['shm'].unlink()
+
+        return render_info
 
     def init_renderer(self, width=1280, height=720):
         print('[Client] Initializing Renderer..')
