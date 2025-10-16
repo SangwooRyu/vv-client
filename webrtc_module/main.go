@@ -115,7 +115,7 @@ func setWebRTC(server_address string) bool {
 		panic(err)
 	}
 	videoRTCPFeedback := []webrtc.RTCPFeedback{
-		{Type: "transport-cc", Parameter: ""},
+		//{Type: "transport-cc", Parameter: ""},
 		{Type: "goog-remb", Parameter: ""},
 		{Type: "ccm", Parameter: "fir"},
 		{Type: "nack", Parameter: ""},

@@ -20,6 +20,7 @@ type FrameBuffer struct {
 type PacketHeader struct {
 	Framenr     uint32
 	FrameIdx    uint32
+	Quality     uint32
 	Timestamp   int64
 	Framelen    uint32
 	Frameoffset uint32
@@ -30,6 +31,7 @@ type FrameInfo struct {
 	Size     uint32  `json:"dsize"`
 	FrameNr  uint32  `json:"frame_nr"`
 	FrameIdx uint32  `json:"frame_idx"`
+	Quality  uint32  `json:"quality"`
 	StartTs  int64   `json:"start_ts"`
 	EndTs    int64   `json:"end_ts"`
 	Bps      float64 `json:"bps"`
@@ -53,7 +55,7 @@ func (fc *FrameBuffer) processPacket(packet_data []byte) {
 	fc.m.Lock()
 	_, exists := fc.incomplete_frames[p.Framenr]
 	if !exists {
-		r := NewReceivedFrame(p.Framelen, p.Framenr, p.FrameIdx, processStartTime)
+		r := NewReceivedFrame(p.Framelen, p.Framenr, p.FrameIdx, p.Quality, processStartTime)
 		fc.incomplete_frames[p.Framenr] = r
 	}
 	value := fc.incomplete_frames[p.Framenr]
@@ -80,7 +82,7 @@ func (fc *FrameBuffer) nextFrameInfo() FrameInfo {
 	fc.m.Lock()
 	defer fc.m.Unlock()
 
-	f := FrameInfo{0, 0, 0, 0, 0, 0}
+	f := FrameInfo{0, 0, 0, 0, 0, 0, 0}
 
 	if len(fc.complete_frames) == 0 {
 		return f
@@ -88,6 +90,7 @@ func (fc *FrameBuffer) nextFrameInfo() FrameInfo {
 	data_size := fc.complete_frames[0].framelen
 	data_framenr := fc.complete_frames[0].framenr
 	data_frameidx := fc.complete_frames[0].frameidx
+	data_quality := fc.complete_frames[0].quality
 	data_bps := 0.0
 
 	time_diff := fc.complete_frames[0].lastPacketTimestamp - fc.complete_frames[0].firstPacketTimestamp
@@ -98,6 +101,7 @@ func (fc *FrameBuffer) nextFrameInfo() FrameInfo {
 	f.Size = data_size
 	f.FrameNr = data_framenr
 	f.FrameIdx = data_frameidx
+	f.Quality = data_quality
 	f.StartTs = fc.complete_frames[0].startTimestamp
 	f.EndTs = fc.complete_frames[0].completeTimestamp
 	f.Bps = data_bps

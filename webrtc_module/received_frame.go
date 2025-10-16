@@ -12,6 +12,7 @@ type ReceivedFrame struct {
 	framelen             uint32
 	frameidx             uint32
 	framenr              uint32
+	quality              uint32
 	startTimestamp       int64 // Timestamp that start creating the frame. Measured and sent by server
 	completeTimestamp    int64 // Timestamp that the client completed the frame. Measured by client
 	firstPacketTimestamp int64 // Timestamp that the client received the first packet of the frame. Measured by client
@@ -20,11 +21,12 @@ type ReceivedFrame struct {
 	data                 []byte
 }
 
-func NewReceivedFrame(framelen, framenr uint32, frameidx uint32, firstPacketTimestamp int64) *ReceivedFrame {
+func NewReceivedFrame(framelen, framenr uint32, frameidx uint32, quality uint32, firstPacketTimestamp int64) *ReceivedFrame {
 	return &ReceivedFrame{
 		framelen:             framelen,
 		frameidx:             frameidx,
 		framenr:              framenr,
+		quality:              quality,
 		firstPacketTimestamp: firstPacketTimestamp,
 		currentSize:          0,
 		data:                 make([]byte, framelen),

@@ -258,7 +258,7 @@ class CommManager:
                 'estimated_bw': None,
                 'frame_len': dsize,
                 'frame_bps': finfo['bps'],
-                'quality': None,
+                'quality': finfo['quality'],
                 'protocol':'webrtc'
             }
         return data, dsize
