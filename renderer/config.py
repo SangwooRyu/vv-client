@@ -2,7 +2,7 @@
 # config.py
 class Config:
     TEST_MODE = True
-    INITIAL_MODE = 0 # 0 for DASH, 1 for WebRTC
+    INITIAL_MODE = 1 # 0 for DASH, 1 for WebRTC
 
     TOTAL_FRAMES_TO_PLAY = 1800 # 60 second for 30 fps video -> 60 * 30
     TIMEOUT_SECONDS = 10.0 # timeout on the end of the video

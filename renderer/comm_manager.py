@@ -253,7 +253,7 @@ class CommManager:
                 'req_start_ts': start_ts,
                 'req_end_ts': end_ts,
                 'estimated_bw': None,
-                'frame_bps': (dsize * 8) / (end_ts - start_ts),
+                'frame_bps': finfo['bps'],
                 'quality': None,
                 'protocol':'webrtc',
             }

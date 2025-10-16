@@ -14,8 +14,10 @@ import (
 
 	"github.com/pion/interceptor"
 	"github.com/pion/interceptor/pkg/nack"
+	"github.com/pion/interceptor/pkg/report"
 	"github.com/pion/interceptor/pkg/stats"
 	"github.com/pion/interceptor/pkg/twcc"
+	"github.com/pion/rtcp"
 
 	"unsafe"
 
@@ -56,6 +58,44 @@ var frameBuffer *FrameBuffer
 
 var state = Idle
 
+type RTCPLoggerFactory struct{}
+
+func (f *RTCPLoggerFactory) NewInterceptor(id string) (interceptor.Interceptor, error) {
+	fmt.Println("RTCPLoggerFactory.NewInterceptor called for:", id)
+	return &RTCPLogger{name: id}, nil
+}
+
+type RTCPLogger struct {
+	interceptor.NoOp
+	name string
+}
+
+func (l *RTCPLogger) BindRTCPReader(reader interceptor.RTCPReader) interceptor.RTCPReader {
+	return interceptor.RTCPReaderFunc(func(b []byte, a interceptor.Attributes) (int, interceptor.Attributes, error) {
+		n, attr, err := reader.Read(b, a)
+		if n > 0 {
+			pkts, parseErr := rtcp.Unmarshal(b[:n])
+			if parseErr != nil {
+				fmt.Printf("[%s] RTCP unmarshal error: %v\n", l.name, parseErr)
+			} else {
+				for _, p := range pkts {
+					fmt.Printf("[%s] Received RTCP: %T %v\n", l.name, p, p)
+				}
+			}
+		}
+		return n, attr, err
+	})
+}
+
+func (l *RTCPLogger) BindRTCPWriter(writer interceptor.RTCPWriter) interceptor.RTCPWriter {
+	return interceptor.RTCPWriterFunc(func(pkts []rtcp.Packet, a interceptor.Attributes) (int, error) {
+		for _, pkt := range pkts {
+			fmt.Printf("[%s] Sending RTCP: %T %v\n", l.name, pkt, pkt)
+		}
+		return writer.Write(pkts, a)
+	})
+}
+
 //export connect
 func connect(server_addr_c *C.char) bool {
 	fmt.Println("[Client] Initializing WebRTC Module")
@@ -75,6 +115,7 @@ func setWebRTC(server_address string) bool {
 		panic(err)
 	}
 	videoRTCPFeedback := []webrtc.RTCPFeedback{
+		{Type: "transport-cc", Parameter: ""},
 		{Type: "goog-remb", Parameter: ""},
 		{Type: "ccm", Parameter: "fir"},
 		{Type: "nack", Parameter: ""},
@@ -96,13 +137,16 @@ func setWebRTC(server_address string) bool {
 		panic(err)
 	}
 
-	m.RegisterFeedback(webrtc.RTCPFeedback{Type: "nack"}, webrtc.RTPCodecTypeVideo)
-	m.RegisterFeedback(webrtc.RTCPFeedback{Type: "nack", Parameter: "pli"}, webrtc.RTPCodecTypeVideo)
-	m.RegisterFeedback(webrtc.RTCPFeedback{Type: webrtc.TypeRTCPFBTransportCC}, webrtc.RTPCodecTypeVideo)
-	if err := m.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: sdp.TransportCCURI}, webrtc.RTPCodecTypeVideo); err != nil {
-		panic(err)
-	}
+	// Congestion Controller
+	// congestionController, err := cc.NewInterceptor(func() (cc.BandwidthEstimator, error) {
+	// 	return gcc.NewSendSideBWE(gcc.SendSideBWEMinBitrate(250000*30*8), gcc.SendSideBWEInitialBitrate(250000*30*8), gcc.SendSideBWEMaxBitrate(500_000_000))
+	// })
+	// if err != nil {
+	// 	panic(err)
+	// }
+	// i.Add(congestionController)
 
+	// For Stats
 	statsInterceptorFactory, err := stats.NewInterceptor()
 	if err != nil {
 		panic(err)
@@ -112,20 +156,39 @@ func setWebRTC(server_address string) bool {
 	})
 	i.Add(statsInterceptorFactory)
 
-	generator, err := twcc.NewSenderInterceptor(twcc.SendInterval(1 * time.Millisecond))
+	// RTCPReports
+	srInterceptor, err := report.NewSenderInterceptor(report.SenderInterval(10 * time.Millisecond))
 	if err != nil {
 		panic(err)
 	}
-	i.Add(generator)
 
+	rrInterceptor, err := report.NewReceiverInterceptor(report.ReceiverInterval(10 * time.Millisecond))
+	if err != nil {
+		panic(err)
+	}
+	i.Add(srInterceptor)
+	i.Add(rrInterceptor)
+
+	// TWCC
+	if err := m.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: sdp.TransportCCURI}, webrtc.RTPCodecTypeVideo); err != nil {
+		panic(err)
+	}
+	generator, err := twcc.NewSenderInterceptor(twcc.SendInterval(10 * time.Millisecond))
+	if err != nil {
+		panic(err)
+	}
 	twccInt, _ := twcc.NewHeaderExtensionInterceptor()
+	i.Add(generator)
 	i.Add(twccInt)
 
+	// NACK
 	responder, _ := nack.NewResponderInterceptor()
-	i.Add(responder)
-
 	nackGenerator, _ := nack.NewGeneratorInterceptor()
+	i.Add(responder)
 	i.Add(nackGenerator)
+
+	// Else
+	// i.Add(&RTCPLoggerFactory{})
 
 	var candidatesMux sync.Mutex
 	pendingCandidates := make([]*webrtc.ICECandidate, 0)
@@ -191,6 +254,23 @@ func setWebRTC(server_address string) bool {
 
 		ssrc := uint32(track.SSRC())
 		go runStatsCollector(ssrc)
+
+		go func() {
+			for {
+				// Read the RTCP packets as they become available for our new remote track
+				_, _, rtcpErr := receiver.ReadRTCP()
+				if rtcpErr != nil {
+					panic(rtcpErr)
+				}
+
+				// for _, r := range rtcpPackets {
+				// 	// Print a string description of the packets
+				// 	if stringer, canString := r.(fmt.Stringer); canString {
+				// 		fmt.Printf("Received RTCP Packet: %v", stringer.String())
+				// 	}
+				// }
+			}
+		}()
 
 		for {
 			_, _, readErr := track.Read(buf)
@@ -444,6 +524,22 @@ func runStatsCollector(ssrc uint32) {
 			net_stats.Jitter = ibd_stats.Jitter
 			net_stats.CurrentBitrateBPS = currentBitrateBPS
 			net_stats.Unlock()
+
+			// stats := peerConnection.GetStats()
+			// for _, report := range stats {
+			// 	if pairStats, ok := report.(webrtc.ICECandidatePairStats); ok {
+			// 		if pairStats.Nominated && pairStats.State == webrtc.StatsICECandidatePairStateSucceeded {
+			// 			rttInMs := pairStats.CurrentRoundTripTime * 1000
+			// 			fmt.Printf("[ICE] RTT: %v ms", rttInMs)
+			// 		}
+			// 	}
+			// }
+
+			// rtt := stats_all.RemoteInboundRTPStreamStats.RoundTripTime
+			// fmt.Printf(" [RTCP-In] RTT: %v ms", rtt.Milliseconds())
+
+			// rtt2 := stats_all.RemoteOutboundRTPStreamStats.RoundTripTime
+			// fmt.Printf(" [RTCP-Out] RTT: %v ms\n", rtt2.Milliseconds())
 		case <-statCollectDone:
 			fmt.Println("[Client] WebRTC stats collector stopping.")
 			return

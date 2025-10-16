@@ -27,11 +27,12 @@ type PacketHeader struct {
 }
 
 type FrameInfo struct {
-	Size     uint32 `json:"dsize"`
-	FrameNr  uint32 `json:"frame_nr"`
-	FrameIdx uint32 `json:"frame_idx"`
-	StartTs  int64  `json:"start_ts"`
-	EndTs    int64  `json:"end_ts"`
+	Size     uint32  `json:"dsize"`
+	FrameNr  uint32  `json:"frame_nr"`
+	FrameIdx uint32  `json:"frame_idx"`
+	StartTs  int64   `json:"start_ts"`
+	EndTs    int64   `json:"end_ts"`
+	Bps      float64 `json:"bps"`
 }
 
 var PACKET_HEADER_SIZE = uint32(binary.Size(PacketHeader{}))
@@ -41,6 +42,7 @@ func NewFrameBuffer() *FrameBuffer {
 }
 
 func (fc *FrameBuffer) processPacket(packet_data []byte) {
+	processStartTime := time.Now().UnixNano() // Because sometimes bps go to inf when time diff is 0 in millisecond scale
 	var p PacketHeader
 	bufBinary := bytes.NewBuffer(packet_data[:PACKET_HEADER_SIZE])
 	err := binary.Read(bufBinary, binary.LittleEndian, &p)
@@ -51,7 +53,7 @@ func (fc *FrameBuffer) processPacket(packet_data []byte) {
 	fc.m.Lock()
 	_, exists := fc.incomplete_frames[p.Framenr]
 	if !exists {
-		r := NewReceivedFrame(p.Framelen, p.Framenr, p.FrameIdx)
+		r := NewReceivedFrame(p.Framelen, p.Framenr, p.FrameIdx, processStartTime)
 		fc.incomplete_frames[p.Framenr] = r
 	}
 	value := fc.incomplete_frames[p.Framenr]
@@ -66,6 +68,7 @@ func (fc *FrameBuffer) processPacket(packet_data []byte) {
 		now := time.Now().UnixMilli()
 		value.startTimestamp = p.Timestamp
 		value.completeTimestamp = now
+		value.lastPacketTimestamp = processStartTime
 		fc.last_frame_nr = value.framenr
 		fc.complete_frames = append(fc.complete_frames, value)
 		delete(fc.incomplete_frames, p.Framenr)
@@ -77,7 +80,7 @@ func (fc *FrameBuffer) nextFrameInfo() FrameInfo {
 	fc.m.Lock()
 	defer fc.m.Unlock()
 
-	f := FrameInfo{0, 0, 0, 0, 0}
+	f := FrameInfo{0, 0, 0, 0, 0, 0}
 
 	if len(fc.complete_frames) == 0 {
 		return f
@@ -85,12 +88,19 @@ func (fc *FrameBuffer) nextFrameInfo() FrameInfo {
 	data_size := fc.complete_frames[0].framelen
 	data_framenr := fc.complete_frames[0].framenr
 	data_frameidx := fc.complete_frames[0].frameidx
+	data_bps := 0.0
+
+	time_diff := fc.complete_frames[0].lastPacketTimestamp - fc.complete_frames[0].firstPacketTimestamp
+	if time_diff > 0.0 {
+		data_bps = 1000.0 * 1000000.0 * float64(data_size*8) / float64(fc.complete_frames[0].lastPacketTimestamp-fc.complete_frames[0].firstPacketTimestamp)
+	}
 
 	f.Size = data_size
 	f.FrameNr = data_framenr
 	f.FrameIdx = data_frameidx
 	f.StartTs = fc.complete_frames[0].startTimestamp
 	f.EndTs = fc.complete_frames[0].completeTimestamp
+	f.Bps = data_bps
 
 	return f
 }
