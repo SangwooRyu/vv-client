@@ -114,6 +114,9 @@ class CommManager:
         self.webrtc_module.getCurrentLossRate.argtypes = []
         self.webrtc_module.getCurrentLossRate.restype = ctypes.c_double
 
+        self.webrtc_module.getBufferSize.argtypes = []
+        self.webrtc_module.getBufferSize.restype = ctypes.c_uint32
+
         self.webrtc_module.clearBuffer.argtypes = []
 
         self.webrtc_module.sendWSMessage.argtypes = [ctypes.c_char_p, ctypes.c_int32]
@@ -253,9 +256,10 @@ class CommManager:
                 'req_start_ts': start_ts,
                 'req_end_ts': end_ts,
                 'estimated_bw': None,
+                'frame_len': dsize,
                 'frame_bps': finfo['bps'],
                 'quality': None,
-                'protocol':'webrtc',
+                'protocol':'webrtc'
             }
         return data, dsize
     

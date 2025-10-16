@@ -128,6 +128,7 @@ class DashModule:
                             'frame_nr': frame_counter,
                             'frame_idx': cur_idx,
                             'estimated_bw': current_bandwidth,
+                            'frame_len': len(data),
                             'frame_bps': frame_bps,
                             'quality': selected_rep.id,
                             'protocol':'dash',

@@ -464,6 +464,13 @@ func sendWSMessage(message_c *C.char, message_type C.int) {
 	wsHandler.SendMessage(WebsocketPacket{1, uint64(messageType), message})
 }
 
+//export getBufferSize
+func getBufferSize() C.uint {
+	bsize := frameBuffer.getBufferSize()
+
+	return C.uint(bsize)
+}
+
 //export clearBuffer
 func clearBuffer() {
 	frameBuffer.clear()

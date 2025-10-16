@@ -1,5 +1,5 @@
 
-
+import time
 import numpy as np
 import open3d as o3d
 import DracoPy
@@ -71,6 +71,7 @@ def decode_draco_from_fs_mp(filepath, shm_name, queue):
     shm.close()
 
 def decode_draco_mp(shm_name_in, shm_name_out, queue):
+    s = time.time()
     shm = shared_memory.SharedMemory(name=shm_name_in)
     points, colors = decode_draco_bin(bytes(shm.buf))
 
@@ -80,12 +81,16 @@ def decode_draco_mp(shm_name_in, shm_name_out, queue):
     shm_out_array = np.frombuffer(shm_out.buf, dtype=pcd_cat.dtype)
     shm_out_array[:arr_len] = pcd_cat.reshape(-1)
 
+    e = time.time()
+
     shm_info = {
         'name_in': shm.name,
         'name': shm_out.name,
         'shape': pcd_cat.shape,
         'arrlen': arr_len,
         'dtype': pcd_cat.dtype,
+        'd_st': s,
+        'd_et': e
     }
 
     queue.put(shm_info)

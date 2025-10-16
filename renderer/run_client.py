@@ -33,13 +33,13 @@ async def main(config):
     await comm_manager.start(start_idx=0)
 
     # Rendering Loop
-    target_fps = comm_manager.get_target_fps()
-    frame_duration = 1 / target_fps
+    frame_duration = 1 / config.MAX_FPS
     while True:
         start_time = time.time()
 
         data, dsize = comm_manager.get_next_frame()
         if data:
+            data['w_ts'] = time.time()
             renderer.decode(data, dsize)
 
         render_info = renderer.render()

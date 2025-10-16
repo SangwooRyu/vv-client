@@ -69,6 +69,8 @@ class Renderer:
                     e2e_latency = end_ts - shm_clean_1['req_start_ts']
                     shm_clean_1['end_ts'] = end_ts
                     shm_clean_1['latency'] = e2e_latency
+                    shm_clean_1['d_st'] = pcd_info['d_st']
+                    shm_clean_1['d_et'] = pcd_info['d_et']
 
                     render_info['frame_nr'] = shm_clean_1['frame_nr']
                     render_info['latency'] = e2e_latency
