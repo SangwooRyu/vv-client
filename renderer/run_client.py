@@ -2,8 +2,6 @@
 import time
 import asyncio
 import signal
-import threading
-from sshkeyboard import listen_keyboard
 
 from config import Config
 from renderer import Renderer
@@ -30,19 +28,21 @@ async def main(config):
     status = await comm_manager.load_comm_modules()
     if not status:
         exit()
-    await comm_manager.start(start_idx=0)
-
+    # start = time.time()
+    await comm_manager.start()
     # Rendering Loop
-    frame_duration = 1 / config.MAX_FPS
+    frame_duration = 1 / comm_manager.target_fps #config.MAX_FPS
     while True:
         start_time = time.time()
 
         data, dsize = comm_manager.get_next_frame()
         if data:
-            data['w_ts'] = time.time()
+            data['wait_start_ts'] = time.time()
             renderer.decode(data, dsize)
 
         render_info = renderer.render()
+        # if render_info['frame_nr'] > 0:
+        #     print('First ', time.time() - start)
         protocol_switcher.add_latency(render_info['latency'])
 
         switch_ongoing = comm_manager.is_switch_ongoing()

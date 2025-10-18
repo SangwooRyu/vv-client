@@ -10,8 +10,8 @@ class Config:
     # Target data name to receive
     TARGET_DATA = 'phil9'
     MAX_FPS = 60 # renderer will try to play in MAX_FPS
-    TARGET_BUFFER_SECOND = 2 # in second. So final buffer size will be MAX_FPS * TARGET_BUFFER_SECOND
-    MAX_FRAME_SIZE = 20 * 1024 * 1024
+    TARGET_BUFFER_SECOND = 4 # in second. So final buffer size will be MAX_FPS * TARGET_BUFFER_SECOND
+    MAX_FRAME_SIZE = 20 * 1024 * 1024 # 20 MB, phil9 uncompressd file is near 8MB (Microsoft Voxelized Upper Bodies - A Voxelized Point Cloud Dataset)
 
     WEB_PROTOCOL = 'http' # http or https
     SERVER_IP = '141.223.124.23' # {IP}

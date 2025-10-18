@@ -69,14 +69,14 @@ class Renderer:
                     e2e_latency = end_ts - shm_clean_1['req_start_ts']
                     shm_clean_1['end_ts'] = end_ts
                     shm_clean_1['latency'] = e2e_latency
-                    shm_clean_1['d_st'] = pcd_info['d_st']
-                    shm_clean_1['d_et'] = pcd_info['d_et']
+                    shm_clean_1['decode_start_ts'] = pcd_info['decode_start_ts']
+                    shm_clean_1['decode_end_ts'] = pcd_info['decode_end_ts']
 
+                    self.result_writer.write_record(shm_clean_1)
+                    
                     render_info['frame_nr'] = shm_clean_1['frame_nr']
                     render_info['latency'] = e2e_latency
                     render_info['end_ts'] = end_ts
-
-                    self.result_writer.write_record(shm_clean_1)
 
                     shm_clean_1['shm'].close()
                     shm_clean_1['shm'].unlink()

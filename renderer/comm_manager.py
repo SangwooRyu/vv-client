@@ -67,7 +67,18 @@ class CommManager:
                 rep_id = rep_node.get('id')
                 bandwidth = int(rep_node.get('bandwidth'))
                 template = rep_node.find('ns:FrameTemplate', namespaces).get('media')
-                representations.append(Representation(rep_id, bandwidth, template))
+                segment_list_node = rep_node.find('ns:SegmentList', namespaces)
+                segments = []
+                if segment_list_node is not None:
+                    for seg_url_node in segment_list_node.findall('ns:SegmentUrl', namespaces):
+                        segment_info = {
+                            'media': seg_url_node.get('media'),
+                            'startNumber': int(seg_url_node.get('startNumber')),
+                            'duration': int(seg_url_node.get('duration'))
+                        }
+                        segments.append(segment_info)
+
+                representations.append(Representation(rep_id, bandwidth, segments, template))
 
             if not representations:
                 print("No representations found in manifest.")
@@ -126,11 +137,11 @@ class CommManager:
         server_addr_c = ctypes.c_char_p(server_addr.encode('utf-8'))
         self.webrtc_module.connect(server_addr_c)
 
-    def start_webrtc(self, start_idx):
+    def start_webrtc(self, start_frame_nr):
         self.connect_webrtc()
         target_data = {
             'content_name': self.config.TARGET_DATA,
-            'start_idx': start_idx
+            'start_idx': start_frame_nr
         }
         target_data_string = json.dumps(target_data)
         target_data_c = ctypes.c_char_p(target_data_string.encode('utf-8'))
@@ -145,12 +156,12 @@ class CommManager:
         self.dash_module = DashModule(self.config)
 
     # Functions for management
-    async def start(self, start_idx=0):
+    async def start(self, start_frame_nr=0):
         if self.mode == 0: # DASH
-            await self.dash_module.start_dash(start_idx)
+            await self.dash_module.start_dash(start_frame_nr)
             print('[Client] Currently running with DASH')
         elif self.mode == 1: # WebRTC
-            self.start_webrtc(start_idx)
+            self.start_webrtc(start_frame_nr)
             print('[Client] Currently running with WebRTC')
 
     async def stop(self):
@@ -189,7 +200,7 @@ class CommManager:
         print(f'[Client] Trying to change to mode {COMM_MODE[self.mode]}..')
 
         last_frame_nr = self._get_last_downloaded_frame_nr(self.prev_mode)
-        await self.start(start_idx=last_frame_nr + 1)
+        await self.start(start_frame_nr=last_frame_nr + 1)
         await self.stop_prev()
             
     def is_switch_ongoing(self):
