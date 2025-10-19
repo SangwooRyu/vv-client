@@ -1,7 +1,7 @@
 
 
 class BandwidthMeter:
-    def __init__(self, alpha=0.5):
+    def __init__(self, alpha=0.2):
         self.alpha = alpha
         self.bandwidth_bps = None
 

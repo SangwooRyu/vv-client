@@ -134,9 +134,6 @@ class DashModule:
                         # Get Representation Level
                         current_bandwidth = self.bandwidth_meter.get_bandwidth_bps()
                         selected_rep = self.abr_controller.select_representation(current_bandwidth)
-                        # if f_start_ts - cc_time > cc_unit:
-                        #     selected_rep = self.abr_controller.select_representation(current_bandwidth)
-                        #     cc_time = f_start_ts
 
                         segment_info = selected_rep.segments[current_seg_to_fetch]
                         segment_url = segment_info['media']
