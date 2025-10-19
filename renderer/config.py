@@ -10,8 +10,11 @@ class Config:
     # Target data name to receive
     TARGET_DATA = 'phil9'
     MAX_FPS = 60 # renderer will try to play in MAX_FPS
-    TARGET_BUFFER_SECOND = 4 # in second. So final buffer size will be MAX_FPS * TARGET_BUFFER_SECOND
-    MAX_FRAME_SIZE = 20 * 1024 * 1024 # 20 MB, phil9 uncompressd file is near 8MB (Microsoft Voxelized Upper Bodies - A Voxelized Point Cloud Dataset)
+    TARGET_BUFFER_SECOND = 3 # in second. So final buffer size will be MAX_FPS * TARGET_BUFFER_SECOND
+
+    MAX_COMPRESSED_FRAME_SIZE = 5 * 1024 * 1024 # 3 MB, phil9 draco compressd file is near 2 MB (Microsoft Voxelized Upper Bodies - A Voxelized Point Cloud Dataset)
+    MAX_DECODED_FRAME_SIZE = 20 * 1024 * 1024 # 10 MB, phil9 uncompressd file is near 8 MB (Microsoft Voxelized Upper Bodies - A Voxelized Point Cloud Dataset)
+    # MAX_FRAME_SIZE = 20 * 1024 * 1024
 
     WEB_PROTOCOL = 'http' # http or https
     SERVER_IP = '141.223.124.23' # {IP}
